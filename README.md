@@ -55,13 +55,24 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo build --release
 ```
 
-## Configuration
+## Configuration & Portable Mode
 
-Settings are stored automatically as TOML at:
+By default, settings are stored as TOML at:
 
 ```text
 %APPDATA%\RustToys\config.toml
 ```
+
+**Portable Mode:** If a `portable.flag` file (or an existing `config.toml`) is present in the same directory as `RustToys.exe`, RustToys automatically reads and writes `config.toml` alongside the executable without touching `%APPDATA%`.
+
+## Release Distributions & Packaging
+
+Pushing a version tag (`v*`, e.g. `git tag v0.1.0 && git push origin v0.1.0`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) on `windows-latest` to run `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, and publish all Windows x64 packages to GitHub Releases:
+
+- **Portable ZIP** (`RustToys-<tag>-x64-portable.zip`) — Ready to extract and run with `portable.flag` included.
+- **MSI Installer** (`RustToys-<tag>-x64.msi`) — Built via `cargo-wix` ([`wix/main.wxs`](wix/main.wxs)) with Start Menu launch & uninstall shortcuts.
+- **EXE Installer** (`RustToys-<tag>-x64-setup.exe`) — Built via Inno Setup 6 ([`installer/rusttoys.iss`](installer/rusttoys.iss)) with Simplified Chinese & English wizard UI, custom install directory, optional desktop icon, and clean uninstall.
+- **Checksums** (`SHA256SUMS.txt`) — SHA-256 verification digests for all release assets.
 
 ## License
 

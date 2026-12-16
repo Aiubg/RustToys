@@ -235,9 +235,32 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
+    /// Resolves the active configuration path.
+    ///
+    /// Portable mode takes precedence: if `portable.flag` or `config.toml` already exists
+    /// alongside the running executable, settings are stored next to the executable.
+    /// Otherwise `%APPDATA%\RustToys\config.toml` is used.
     pub fn default_path() -> PathBuf {
-        if let Ok(appdata) = std::env::var("APPDATA") {
-            PathBuf::from(appdata).join("RustToys").join("config.toml")
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_path_buf));
+        let appdata = std::env::var("APPDATA").ok();
+        Self::resolve_path_with(exe_dir.as_deref(), appdata.as_deref())
+    }
+
+    pub fn resolve_path_with(exe_dir: Option<&Path>, appdata: Option<&str>) -> PathBuf {
+        if let Some(dir) = exe_dir {
+            let sibling_config = dir.join("config.toml");
+            if dir.join("portable.flag").is_file() || sibling_config.is_file() {
+                return sibling_config;
+            }
+        }
+        if let Some(appdata_dir) = appdata
+            && !appdata_dir.trim().is_empty()
+        {
+            PathBuf::from(appdata_dir)
+                .join("RustToys")
+                .join("config.toml")
         } else {
             PathBuf::from("rusttoys-config.toml")
         }
@@ -256,7 +279,9 @@ impl AppConfig {
 
     /// Atomic save: write temp file then replace target so crashes never corrupt settings.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        if let Some(parent) = path.parent() {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
             fs::create_dir_all(parent)?;
         }
         let content = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
@@ -273,6 +298,22 @@ impl AppConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEST_DIR_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    fn make_temp_dir(label: &str) -> PathBuf {
+        let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "rusttoys_cfg_test_{}_{}_{}",
+            std::process::id(),
+            seq,
+            label
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
 
     #[test]
     fn hotkey_display() {
@@ -310,5 +351,45 @@ theme = "light"
         let parsed: AppConfig = toml::from_str(legacy).unwrap();
         assert_eq!(parsed.general.language, LanguagePreference::System);
         assert!(parsed.general.ignored_conflict_hotkeys.is_empty());
+    }
+
+    #[test]
+    fn portable_mode_activates_with_portable_flag() {
+        let dir = make_temp_dir("portable_flag");
+        fs::write(dir.join("portable.flag"), "").unwrap();
+
+        let resolved = AppConfig::resolve_path_with(Some(&dir), Some("C:\\Users\\Test\\AppData"));
+        assert_eq!(resolved, dir.join("config.toml"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn portable_mode_activates_with_sibling_config() {
+        let dir = make_temp_dir("sibling_cfg");
+        fs::write(dir.join("config.toml"), "[general]\n").unwrap();
+
+        let resolved = AppConfig::resolve_path_with(Some(&dir), Some("C:\\Users\\Test\\AppData"));
+        assert_eq!(resolved, dir.join("config.toml"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn standard_mode_uses_appdata_without_portable_markers() {
+        let dir = make_temp_dir("standard");
+
+        let resolved = AppConfig::resolve_path_with(Some(&dir), Some("C:\\Users\\Test\\AppData"));
+        assert_eq!(
+            resolved,
+            PathBuf::from("C:\\Users\\Test\\AppData")
+                .join("RustToys")
+                .join("config.toml")
+        );
+
+        let fallback = AppConfig::resolve_path_with(Some(&dir), None);
+        assert_eq!(fallback, PathBuf::from("rusttoys-config.toml"));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

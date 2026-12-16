@@ -3,6 +3,11 @@
 *.slint text eol=lf
 *.toml text eol=lf
 *.md text eol=lf
+*.yml text eol=lf
+*.wxs text eol=lf
+*.iss text eol=crlf
+*.isl binary
+*.rtf text eol=crlf
 *.png binary
 *.ico binary
 *.rgba binary

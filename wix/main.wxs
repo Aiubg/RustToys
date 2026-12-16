@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- RustToys Windows Installer (MSI) definition for cargo-wix and WiX Toolset v3. -->
+<?if $(sys.BUILDARCH) = x64 or $(sys.BUILDARCH) = arm64 ?>
+    <?define PlatformProgramFilesFolder = "ProgramFiles64Folder" ?>
+    <?define PlatformSystemFolder = "System64Folder" ?>
+    <?define Win64 = "yes" ?>
+<?else ?>
+    <?define PlatformProgramFilesFolder = "ProgramFilesFolder" ?>
+    <?define PlatformSystemFolder = "SystemFolder" ?>
+    <?define Win64 = "no" ?>
+<?endif ?>
+
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+    <Product
+        Id="*"
+        Name="RustToys"
+        UpgradeCode="CEE59AAC-ADD5-4856-AC2F-66E462B3969A"
+        Manufacturer="RustToys Contributors"
+        Language="1033"
+        Codepage="1252"
+        Version="$(var.Version)">
+
+        <Package
+            Id="*"
+            Keywords="Installer;RustToys;Windows;Utilities"
+            Description="High-performance Windows 11 desktop utility suite built with Rust and Slint"
+            Manufacturer="RustToys Contributors"
+            InstallerVersion="450"
+            Languages="1033"
+            Compressed="yes"
+            InstallScope="perMachine"
+            SummaryCodepage="1252" />
+
+        <MajorUpgrade
+            Schedule="afterInstallInitialize"
+            DowngradeErrorMessage="A newer version of [ProductName] is already installed. Setup will now exit." />
+
+        <Media Id="1" Cabinet="rusttoys.cab" EmbedCab="yes" DiskPrompt="CD-ROM #1" />
+        <Property Id="DiskPrompt" Value="RustToys Installation" />
+
+        <!-- Application icon displayed in Start Menu and Apps & Features -->
+        <Icon Id="ProductICO.ico" SourceFile="crates\ui\assets\app.ico" />
+        <Property Id="ARPPRODUCTICON" Value="ProductICO.ico" />
+        <Property Id="ARPHELPLINK" Value="https://github.com/Aiubg/RustToys" />
+        <Property Id="ARPURLINFOABOUT" Value="https://github.com/Aiubg/RustToys" />
+        <Property Id="ARPNOREPAIR" Value="yes" Secure="yes" />
+
+        <Directory Id="TARGETDIR" Name="SourceDir">
+            <Directory Id="$(var.PlatformProgramFilesFolder)" Name="PFiles">
+                <Directory Id="APPLICATIONFOLDER" Name="RustToys">
+                    <Component
+                        Id="RustToysBinary"
+                        Guid="D9771156-E9CA-450E-B5B4-11459DB4BC13"
+                        Win64="$(var.Win64)">
+                        <File
+                            Id="RustToysExe"
+                            Name="RustToys.exe"
+                            DiskId="1"
+                            Source="$(var.CargoTargetBinDir)\RustToys.exe"
+                            KeyPath="yes" />
+                    </Component>
+
+                    <Component
+                        Id="LicenseFile"
+                        Guid="CCF68150-F1D5-4F7F-8643-6C1ED3BC4491"
+                        Win64="$(var.Win64)">
+                        <File
+                            Id="LicenseTxt"
+                            Name="LICENSE.txt"
+                            DiskId="1"
+                            Source="LICENSE"
+                            KeyPath="yes" />
+                    </Component>
+                </Directory>
+            </Directory>
+
+            <!-- Start Menu Folder with Launch and Uninstall shortcuts -->
+            <Directory Id="ProgramMenuFolder">
+                <Directory Id="ApplicationProgramsFolder" Name="RustToys">
+                    <Component
+                        Id="StartMenuShortcuts"
+                        Guid="CC74E7A9-D833-4169-8B0C-D50C44643248">
+                        <Shortcut
+                            Id="ApplicationStartMenuShortcut"
+                            Name="RustToys"
+                            Description="Launch RustToys Windows 11 Utility Suite"
+                            Target="[APPLICATIONFOLDER]RustToys.exe"
+                            WorkingDirectory="APPLICATIONFOLDER"
+                            Icon="ProductICO.ico" />
+                        <Shortcut
+                            Id="UninstallProductShortcut"
+                            Name="Uninstall RustToys"
+                            Description="Uninstall RustToys"
+                            Target="[$(var.PlatformSystemFolder)]msiexec.exe"
+                            Arguments="/x [ProductCode]" />
+                        <RemoveFolder
+                            Id="RemoveApplicationProgramsFolder"
+                            Directory="ApplicationProgramsFolder"
+                            On="uninstall" />
+                        <RegistryValue
+                            Root="HKCU"
+                            Key="Software\RustToys"
+                            Name="Installed"
+                            Type="integer"
+                            Value="1"
+                            KeyPath="yes" />
+                    </Component>
+                </Directory>
+            </Directory>
+        </Directory>
+
+        <Feature
+            Id="MainApplication"
+            Title="RustToys"
+            Description="Install RustToys executable and Start Menu shortcuts."
+            Level="1"
+            ConfigurableDirectory="APPLICATIONFOLDER"
+            AllowAdvertise="no"
+            Display="expand"
+            Absent="disallow">
+            <ComponentRef Id="RustToysBinary" />
+            <ComponentRef Id="LicenseFile" />
+            <ComponentRef Id="StartMenuShortcuts" />
+        </Feature>
+
+        <Property Id="WIXUI_INSTALLDIR" Value="APPLICATIONFOLDER" />
+        <WixVariable Id="WixUILicenseRtf" Value="wix\License.rtf" />
+        <UIRef Id="WixUI_InstallDir" />
+    </Product>
+</Wix>

@@ -1,0 +1,179 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows-x64:
+    name: Build & Publish Windows x64 Release
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Resolve release version metadata
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $tag = $env:GITHUB_REF_NAME
+          } else {
+            $verLine = Select-String -Path "Cargo.toml" -Pattern '^\s*version\s*=\s*"([^"]+)"' | Select-Object -First 1
+            $tag = "v" + $verLine.Matches.Groups[1].Value
+          }
+          $raw = $tag.TrimStart('v')
+          $numeric = ($raw -split '-')[0]
+          if ($numeric -notmatch '^\d+\.\d+\.\d+$') {
+            $numeric = "0.1.0"
+          }
+          $isPre = if ($raw -match '-') { "true" } else { "false" }
+          "TAG_NAME=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "NUMERIC_VERSION=$numeric" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "IS_PRERELEASE=$isPre" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Resolved TAG_NAME=$tag, NUMERIC_VERSION=$numeric, IS_PRERELEASE=$isPre"
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy linter
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run workspace unit tests
+        run: cargo test --workspace
+
+      - name: Build optimized Release binary
+        run: cargo build --release
+
+      - name: Package Portable ZIP
+        run: |
+          $distDir = "dist"
+          $stageDir = Join-Path $distDir "portable_stage"
+          Remove-Item -Recurse -Force $stageDir -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+
+          Copy-Item "target\release\RustToys.exe" -Destination $stageDir
+          Copy-Item "LICENSE" -Destination (Join-Path $stageDir "LICENSE.txt")
+          Copy-Item "README.md" -Destination $stageDir
+          # Presence of portable.flag activates Portable Mode (stores config.toml next to RustToys.exe)
+          New-Item -ItemType File -Path (Join-Path $stageDir "portable.flag") -Force | Out-Null
+
+          $zipPath = Join-Path $distDir "RustToys-$env:TAG_NAME-x64-portable.zip"
+          Remove-Item -Force $zipPath -ErrorAction SilentlyContinue
+          Compress-Archive -Path "$stageDir\*" -DestinationPath $zipPath -CompressionLevel Optimal
+          Remove-Item -Recurse -Force $stageDir
+
+      - name: Install cargo-wix
+        uses: taiki-e/install-action@cargo-wix
+
+      - name: Ensure WiX Toolset v3 is installed
+        run: |
+          $wixBin = $null
+          if ($env:WIX -and (Test-Path (Join-Path $env:WIX "bin\candle.exe"))) {
+            $wixBin = Join-Path $env:WIX "bin"
+          } else {
+            $found = Get-ChildItem "C:\Program Files (x86)\WiX Toolset v3.*\bin\candle.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) { $wixBin = $found.DirectoryName }
+          }
+          if (-not $wixBin) {
+            choco install wixtoolset -y --no-progress
+            $found = Get-ChildItem "C:\Program Files (x86)\WiX Toolset v3.*\bin\candle.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $found) { throw "WiX Toolset v3 candle.exe not found after installation" }
+            $wixBin = $found.DirectoryName
+          }
+          $wixRoot = Split-Path -Parent $wixBin
+          "WIX=$wixRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $wixBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          Write-Host "Using WiX Toolset at $wixBin"
+
+      - name: Package MSI installer (cargo-wix)
+        run: |
+          $msiPath = "dist\RustToys-$env:TAG_NAME-x64.msi"
+          cargo wix `
+            -p rust-toys `
+            --no-build `
+            --nocapture `
+            --target-bin-dir "target\release" `
+            --install-version "$env:NUMERIC_VERSION" `
+            --include "wix\main.wxs" `
+            --output "$msiPath"
+
+      - name: Ensure Inno Setup 6 is installed
+        run: |
+          $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc) {
+            $defaultIscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (Test-Path $defaultIscc) { $iscc = $defaultIscc }
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $defaultIscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (-not (Test-Path $defaultIscc)) { throw "Inno Setup 6 ISCC.exe not found after installation" }
+            $iscc = $defaultIscc
+          }
+          "ISCC_PATH=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Using Inno Setup compiler at $iscc"
+
+      - name: Package EXE installer (Inno Setup)
+        run: |
+          & "$env:ISCC_PATH" `
+            "/DMyAppVersion=$env:NUMERIC_VERSION" `
+            "/DMyOutputBaseFilename=RustToys-$env:TAG_NAME-x64-setup" `
+            "installer\rusttoys.iss"
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          $artifacts = @(
+            "RustToys-$env:TAG_NAME-x64-portable.zip",
+            "RustToys-$env:TAG_NAME-x64.msi",
+            "RustToys-$env:TAG_NAME-x64-setup.exe"
+          )
+          $lines = foreach ($name in $artifacts) {
+            $full = Join-Path "dist" $name
+            if (-not (Test-Path $full)) { throw "Missing expected release artifact: $full" }
+            $hash = (Get-FileHash -Path $full -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $name"
+          }
+          [System.IO.File]::WriteAllText(
+            (Join-Path (Resolve-Path "dist") "SHA256SUMS.txt"),
+            ($lines -join "`n") + "`n",
+            (New-Object System.Text.UTF8Encoding($false))
+          )
+          Get-Content "dist\SHA256SUMS.txt"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RustToys-${{ env.TAG_NAME }}-windows-x64
+          path: |
+            dist/RustToys-${{ env.TAG_NAME }}-x64-portable.zip
+            dist/RustToys-${{ env.TAG_NAME }}-x64.msi
+            dist/RustToys-${{ env.TAG_NAME }}-x64-setup.exe
+            dist/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          prerelease: ${{ env.IS_PRERELEASE == 'true' }}
+          files: |
+            dist/RustToys-${{ env.TAG_NAME }}-x64-portable.zip
+            dist/RustToys-${{ env.TAG_NAME }}-x64.msi
+            dist/RustToys-${{ env.TAG_NAME }}-x64-setup.exe
+            dist/SHA256SUMS.txt
