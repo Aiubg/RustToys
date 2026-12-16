@@ -79,7 +79,7 @@ jobs:
           Remove-Item -Recurse -Force $stageDir
 
       - name: Install cargo-wix
-        uses: taiki-e/install-action@cargo-wix
+        run: cargo install cargo-wix --locked
 
       - name: Ensure WiX Toolset v3 is installed
         run: |
