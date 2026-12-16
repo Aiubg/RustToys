@@ -1,0 +1,287 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { I18n } from "i18n.slint";
+import { IconCopy, IconDropper, IconSettings, IconClose } from "icons.slint";
+import { ColorFormatRow, HistorySwatch, ShadeItem } from "types.slint";
+
+/// Minimal frameless Color Picker Editor
+export component ColorEditorWindow inherits Window {
+    title: I18n.mod-cp;
+    icon: @image-url("../assets/icons/color_picker.png");
+    default-font-family: "Microsoft YaHei UI";
+    no-frame: true;
+    width: 416px;
+    height: 368px;
+    background: Theme.bg-canvas;
+
+    in property <[ShadeItem]> shades: [];
+    in property <[HistorySwatch]> history: [];
+    in property <[ColorFormatRow]> format-rows: [];
+
+    callback drag-window();
+    callback close-window();
+    callback pick-again();
+    callback open-settings();
+    callback copy-format(string);
+    callback select-hex(string);
+
+    VerticalLayout {
+        spacing: 0px;
+
+        // Top minimal frameless titlebar (icon + "颜色选取器" + close X only, matching Screenshot 9)
+        Rectangle {
+            height: 38px;
+            background: Theme.bg-chrome;
+
+            TouchArea {
+                property <bool> armed: false;
+                property <length> dx: 0px;
+                property <length> dy: 0px;
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                        self.armed = true;
+                        self.dx = self.mouse-x;
+                        self.dy = self.mouse-y;
+                    } else if (ev.kind == PointerEventKind.move && self.armed && self.pressed) {
+                        if (abs(self.mouse-x - self.dx) > 4px || abs(self.mouse-y - self.dy) > 4px) {
+                            self.armed = false;
+                            root.drag-window();
+                        }
+                    } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                        self.armed = false;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                x: 16px;
+                height: parent.height;
+                width: 200px;
+                spacing: 12px;
+                alignment: start;
+
+                Image {
+                    source: @image-url("../assets/icons/color_picker.png");
+                    width: 16px;
+                    height: 16px;
+                    y: (parent.height - self.height) / 2;
+                    image-fit: contain;
+                }
+                Text {
+                    text: I18n.mod-cp;
+                    color: Theme.text-primary;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+
+            // Single close X button
+            Rectangle {
+                x: parent.width - 44px;
+                y: 0px;
+                width: 44px;
+                height: 36px;
+                background: cls-ta.has-hover ? Theme.close-hover : transparent;
+                IconClose {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    stroke-color: cls-ta.has-hover ? #ffffff : Theme.text-primary;
+                }
+                cls-ta := TouchArea {
+                    clicked => { root.close-window(); }
+                }
+            }
+        }
+
+        // Action row: [Pick] button + horizontal circle history swatches + settings gear (exact Screenshot 9)
+        Rectangle {
+            height: 54px;
+            background: Theme.bg-chrome;
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 14px;
+                alignment: space-between;
+
+                HorizontalLayout {
+                    spacing: 16px;
+                    horizontal-stretch: 1;
+
+                    // Pick button
+                    Rectangle {
+                        width: 78px;
+                        height: 32px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 4px;
+                        background: pick-ta.has-hover ? Theme.bg-card-hover : Theme.bg-card;
+                        border-width: 1px;
+                        border-color: Theme.border-card;
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 6px;
+                            alignment: center;
+                            IconDropper { y: (parent.height - self.height) / 2; }
+                            Text {
+                                text: I18n.editor-pick;
+                                color: Theme.text-primary;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        pick-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.pick-again(); }
+                        }
+                    }
+
+                    // Horizontal circular history swatches with subtle double-ring selection
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        for item in root.history: Rectangle {
+                            width: 26px;
+                            height: 26px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 13px;
+                            border-width: item.selected ? 1.5px : 0px;
+                            border-color: Theme.border-strong;
+                            background: item.selected ? Theme.bg-card : transparent;
+
+                            Rectangle {
+                                width: item.selected ? 18px : 20px;
+                                height: self.width;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: self.width / 2;
+                                background: item.color;
+                                border-width: 1px;
+                                border-color: Theme.border-strong;
+                            }
+
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.select-hex(item.hex); }
+                            }
+                        }
+                    }
+                }
+
+                // Single Settings Gear icon
+                Rectangle {
+                    width: 32px;
+                    height: 32px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    background: set-ta.has-hover ? Theme.bg-nav-hover : transparent;
+                    IconSettings {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    set-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-settings(); }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.border-subtle;
+        }
+
+        // Body: Left vertical 5-step Shade Capsule + Right Format Cards (exact Screenshot 9)
+        HorizontalLayout {
+            padding: 16px;
+            spacing: 14px;
+            vertical-stretch: 1;
+
+            // Thin vertical shade bar (22px wide, matching Screenshot 9)
+            Rectangle {
+                width: 22px;
+                border-radius: 5px;
+                clip: true;
+                border-width: 1px;
+                border-color: Theme.border-strong;
+
+                VerticalLayout {
+                    spacing: 0px;
+                    for shade in root.shades: Rectangle {
+                        vertical-stretch: shade.is-center ? 2 : 1;
+                        background: shade.color;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.select-hex(shade.hex); }
+                        }
+                    }
+                }
+            }
+
+            // Clean Format Rows (HEX, RGB, HSL by default)
+            ScrollView {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    for row in root.format-rows: Rectangle {
+                        height: 50px;
+                        background: row-ta.has-hover ? Theme.bg-card-hover : Theme.bg-card;
+                        border-radius: 6px;
+                        border-width: 1px;
+                        border-color: Theme.border-card;
+
+                        row-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.copy-format(row.value); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 12px;
+                            spacing: 12px;
+                            alignment: space-between;
+
+                            HorizontalLayout {
+                                spacing: 14px;
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: row.label;
+                                    width: 44px;
+                                    color: Theme.text-primary;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: row.value;
+                                    color: Theme.text-secondary;
+                                    font-size: 14px;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            Rectangle {
+                                width: 32px;
+                                height: 32px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 4px;
+                                background: copy-ta.has-hover ? Theme.bg-nav-hover : transparent;
+                                IconCopy {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                                copy-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.copy-format(row.value); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

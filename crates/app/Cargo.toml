@@ -1,0 +1,23 @@
+[package]
+name = "rust-toys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "High-performance Windows 11 desktop utility suite built with Rust and Slint"
+
+[[bin]]
+name = "RustToys"
+path = "src/main.rs"
+
+[dependencies]
+rusttoys-core.workspace = true
+rusttoys-winapi.workspace = true
+rusttoys-always-on-top.workspace = true
+rusttoys-color-picker.workspace = true
+rusttoys-ui.workspace = true
+slint.workspace = true
+tray-icon.workspace = true
+crossbeam-channel.workspace = true
+parking_lot.workspace = true
+raw-window-handle = "0.6"
+windows = { workspace = true, features = ["Win32_Foundation"] }

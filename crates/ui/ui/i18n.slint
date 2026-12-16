@@ -1,0 +1,140 @@
+export global I18n {
+    in-out property <bool> en: false;
+
+    // Window & App titles
+    out property <string> app-settings-title: en ? "RustToys Settings" : "RustToys 设置";
+    out property <string> conflicts-window-title: en ? "RustToys Shortcut Conflicts" : "RustToys 快捷方式冲突";
+
+    // Common controls
+    out property <string> toggle-on: en ? "On" : "开";
+    out property <string> toggle-off: en ? "Off" : "关";
+    out property <string> btn-save: en ? "Save" : "保存";
+    out property <string> btn-cancel: en ? "Cancel" : "取消";
+    out property <string> btn-reset: en ? "Reset" : "重置";
+    out property <string> btn-clear: en ? "Clear" : "清除";
+    out property <string> search-placeholder: en ? "Search settings" : "搜索设置";
+    out property <string> search-no-match: en ? "No matching settings found" : "未找到匹配的设置";
+    out property <string> opt-win-default: en ? "Windows default" : "Windows 默认";
+
+    // Sidebar navigation
+    out property <string> nav-home: en ? "Home" : "主页";
+    out property <string> nav-general: en ? "General" : "常规";
+    out property <string> nav-system-tools: en ? "System Tools" : "系统工具";
+    out property <string> nav-window-layout: en ? "Windowing & Layouts" : "窗口和布局";
+    out property <string> mod-aot: en ? "Window Pinner" : "窗口置顶器";
+    out property <string> mod-cp: en ? "Color Picker" : "颜色选取器";
+
+    // Home page
+    out property <string> home-conflicts-title: en ? "Shortcut conflicts" : "快捷方式冲突";
+    out property <string> home-conflicts-none: en ? "No conflicts found" : "未发现冲突";
+    out property <string> home-quick-access: en ? "Quick access" : "快速访问";
+    out property <string> home-shortcuts: en ? "Shortcuts" : "快捷方式";
+    out property <string> home-activate-aot: en ? "Activate Window Pinner" : "激活窗口置顶器";
+    out property <string> home-activate-cp: en ? "Activate Color Picker" : "激活颜色选取器";
+    out property <string> home-utilities: en ? "Utilities" : "实用程序";
+
+    // General page
+    out property <string> gen-hero-desc: en
+        ? "RustToys is a set of utilities to help you customize Windows and streamline daily tasks."
+        : "RustToys 是一系列实用工具，可帮助你自定义 Windows 并简化日常任务。";
+    out property <string> gen-sec-startup: en ? "Startup" : "启动";
+    out property <string> gen-startup-title: en ? "Run at startup" : "开机自启动";
+    out property <string> gen-startup-desc: en ? "RustToys will run at startup" : "RustToys 将开机自启动";
+    out property <string> gen-min-title: en ? "Start minimized to system tray" : "启动时最小化到系统托盘";
+    out property <string> gen-min-desc: en
+        ? "Run in the system tray on startup without opening Settings"
+        : "启动后在后台托盘运行，不自动弹出设置窗口";
+    out property <string> gen-sec-appearance: en ? "Appearance & behavior" : "外观和行为";
+    out property <string> gen-lang-title: en ? "Language" : "语言";
+    out property <string> gen-lang-desc: en
+        ? "By default, RustToys matches your Windows language"
+        : "默认情况下，RustToys 与 Windows 语言匹配";
+    out property <string> gen-theme-title: en ? "Theme" : "主题";
+    out property <string> gen-theme-desc: en ? "Windows color settings" : "Windows 颜色设置";
+    out property <string> opt-theme-light: en ? "Light" : "浅色";
+    out property <string> opt-theme-dark: en ? "Dark" : "深色";
+
+    // Window Pinner (Always on Top) page
+    out property <string> aot-hero-desc: en
+        ? "Window Pinner lets you pin any window above all other windows."
+        : "“窗口置顶器”是一个可以将指定的窗口置顶的工具。";
+    out property <string> sec-activation: en ? "Activation" : "激活";
+    out property <string> hk-title: en ? "Activation shortcut" : "激活快捷键";
+    out property <string> aot-hk-desc: en
+        ? "Customize the shortcut to pin or unpin a window"
+        : "自定义能够置顶/取消置顶窗口的快捷键";
+    out property <string> aot-border-title: en
+        ? "Show a border around the pinned window"
+        : "让已置顶的窗口周围显示边框";
+    out property <string> aot-color-mode: en ? "Color mode" : "颜色模式";
+    out property <string> aot-color-custom: en ? "Custom color" : "自定义颜色";
+    out property <string> aot-border-color: en ? "Custom border color" : "自定义边框颜色";
+    out property <string> aot-opacity: en ? "Opacity (%)" : "不透明度(%)";
+    out property <string> aot-thickness: en ? "Thickness (px)" : "粗细(px)";
+    out property <string> aot-round-corners: en ? "Rounded corners" : "启用圆角";
+    out property <string> aot-sound-title: en ? "Play a sound when pinning a window" : "固定窗口时播放声音";
+    out property <string> aot-excluded-title: en ? "Excluded apps" : "排除的应用";
+    out property <string> aot-excluded-desc: en
+        ? "Exclude applications from being pinned on top"
+        : "将应用程序从顶部固定中排除";
+    out property <string> aot-excluded-placeholder: en ? "Example: outlook.exe" : "示例: outlook.exe";
+
+    // Color Picker page
+    out property <string> cp-enable-label: en ? "Enable Color Picker" : "启用颜色选取器";
+    out property <string> cp-hero-desc: en
+        ? "Color Picker is a system-wide utility to pick colors from any screen and copy them in common formats."
+        : "颜色选取器是一个系统范围的实用程序，可从任意屏幕上选取颜色并复制为常用格式。";
+    out property <string> cp-hk-desc: en
+        ? "Customize the shortcut to activate Color Picker"
+        : "自定义用于激活颜色选取器的快捷键";
+    out property <string> cp-behavior-title: en ? "Activation behavior" : "激活行为";
+    out property <string> cp-behavior-desc: en
+        ? "Choose what happens when the activation shortcut is pressed"
+        : "选择按下激活快捷键后的操作";
+    out property <string> cp-opt-pick-open: en ? "Pick a color and open editor" : "选取颜色并打开编辑器";
+    out property <string> cp-opt-open-only: en ? "Open editor only" : "仅打开编辑器";
+    out property <string> cp-opt-pick-only: en ? "Pick a color only" : "仅选取颜色";
+    out property <string> cp-sec-picker: en ? "Picker behavior" : "选取器行为";
+    out property <string> cp-default-fmt-title: en ? "Default color format" : "默认颜色格式";
+    out property <string> cp-default-fmt-desc: en
+        ? "Format copied to clipboard automatically after picking a color"
+        : "选取颜色后自动复制到剪贴板的格式";
+    out property <string> cp-formats-title: en ? "Color formats" : "颜色格式";
+    out property <string> cp-formats-desc: en
+        ? "Enable or disable formats shown in the Color Picker editor"
+        : "启用或禁用在颜色选取器编辑器中显示的格式";
+
+    // Hotkey Recording Modal
+    out property <string> hk-dlg-title: en ? "Activation shortcut" : "激活快捷方式";
+    out property <string> hk-dlg-desc: en
+        ? "Press a key combination on your keyboard to change this shortcut."
+        : "按键盘上的组合键更改此快捷方式。";
+    out property <string> hk-dlg-hint: en
+        ? "Only shortcuts starting with the Windows key, Ctrl, Alt, or Shift are allowed."
+        : "只能使用以 Windows 键、Ctrl、Alt 或 Shift 开头的快捷方式。";
+    out property <string> hk-dlg-waiting: en ? "Waiting for keys..." : "等待按键...";
+
+    // Tray Flyout
+    out property <string> flyout-more: en ? "More" : "更多";
+    out property <string> flyout-all-apps: en ? "All apps" : "所有应用";
+    out property <string> flyout-back: en ? "Back" : "返回";
+
+    // Color Editor
+    out property <string> editor-pick: en ? "Pick" : "取色";
+
+    // Shortcut Conflicts window
+    out property <string> conflicts-desc: en
+        ? "If any shortcut conflicts are detected, they will be shown below. Conflicts can occur between RustToys utilities or Windows system shortcuts and may cause unexpected behavior. If everything works as expected, you can safely ignore conflicts."
+        : "如果检测到任何快捷方式冲突，它们将显示在下面。RustToys 实用工具或 Windows 系统快捷方式之间可能会发生冲突，并可能导致意外行为。如果一切按预期运行，则可以放心地忽略冲突。";
+    out property <string> conflict-label: en ? "Conflict" : "冲突";
+    out property <string> ignore-conflict: en ? "Ignore conflict" : "忽略冲突";
+    out property <string> sys-shortcut-title: en ? "System shortcut" : "系统快捷方式";
+    out property <string> sys-shortcut-desc: en
+        ? "This shortcut is reserved by Windows and cannot be reassigned."
+        : "此快捷方式由 Windows 保留，无法重新分配。";
+    out property <string> view-win-shortcuts: en ? "View all Windows shortcuts" : "查看所有 Windows 快捷方式";
+    out property <string> conflicts-empty-title: en ? "No shortcut conflicts detected" : "未发现快捷方式冲突";
+    out property <string> conflicts-empty-desc: en
+        ? "All enabled utility shortcuts are currently conflict-free."
+        : "当前所有已启用的实用程序快捷方式均未发生冲突。";
+}

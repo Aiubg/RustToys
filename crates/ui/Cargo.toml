@@ -1,0 +1,12 @@
+[package]
+name = "rusttoys-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Slint Windows 11 Fluent UI views and i18n dictionary for RustToys"
+
+[dependencies]
+slint.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

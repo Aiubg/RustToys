@@ -1,0 +1,20 @@
+[package]
+name = "rusttoys-always-on-top"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Window Pinner (Always on Top) utility module for RustToys"
+
+[dependencies]
+rusttoys-core.workspace = true
+rusttoys-winapi.workspace = true
+crossbeam-channel.workspace = true
+parking_lot.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_WindowsAndMessaging",
+] }

@@ -1,0 +1,349 @@
+import { Theme } from "theme.slint";
+import { I18n } from "i18n.slint";
+import { IconChevronRight, IconChevronLeft, IconSort, IconSettings } from "icons.slint";
+import { FluentToggle } from "components.slint";
+
+component FlyoutTile inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    callback clicked();
+
+    width: 108px;
+    height: 96px;
+    border-radius: 6px;
+    background: ta.has-hover ? Theme.bg-nav-hover : transparent;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 8px;
+        padding: 6px;
+
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                source: root.icon;
+                width: 34px;
+                height: 34px;
+                image-fit: contain;
+            }
+        }
+        Text {
+            text: root.label;
+            color: Theme.text-primary;
+            font-size: 13px;
+            font-weight: 400;
+            horizontal-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component FlyoutAppRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in-out property <bool> checked: false;
+    callback toggled(bool);
+    callback clicked();
+
+    height: 44px;
+    border-radius: 6px;
+    background: row-ta.has-hover ? Theme.bg-nav-hover : transparent;
+
+    row-ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: space-between;
+
+        HorizontalLayout {
+            spacing: 14px;
+            Image {
+                source: root.icon;
+                width: 20px;
+                height: 20px;
+                y: (parent.height - self.height) / 2;
+                image-fit: contain;
+            }
+            Text {
+                text: root.label;
+                color: Theme.text-primary;
+                font-size: 14px;
+                font-weight: 400;
+                vertical-alignment: center;
+            }
+        }
+
+        FluentToggle {
+            y: (parent.height - self.height) / 2;
+            checked <=> root.checked;
+            toggled(v) => { root.toggled(v); }
+        }
+    }
+}
+
+/// Exact Screenshot 1 tray flyout proportions (388x468) with single Settings gear at bottom-right
+export component TrayFlyoutWindow inherits Window {
+    title: "RustToys";
+    default-font-family: "Microsoft YaHei UI";
+    no-frame: true;
+    always-on-top: true;
+    width: 388px;
+    height: 468px;
+    background: Theme.bg-flyout;
+
+    in-out property <int> view-mode: 0; // 0=快速访问, 1=所有应用
+    in-out property <bool> sort-reversed: false;
+    in-out property <bool> aot-enabled: true;
+    in-out property <bool> cp-enabled: true;
+
+    callback launch-color-picker();
+    callback open-aot-settings();
+    callback open-cp-settings();
+    callback open-general-settings();
+    callback aot-toggled(bool);
+    callback cp-toggled(bool);
+
+    VerticalLayout {
+        spacing: 0px;
+
+        // Animated page stage with Win11 cover-slide transition between 快速访问 and 所有应用
+        stage := Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            background: Theme.bg-flyout;
+
+            // BASE PAGE (VIEW 0): 快速访问 — subtly recedes & dims while covered
+            Rectangle {
+                x: root.view-mode == 1 ? -32px : 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                opacity: root.view-mode == 1 ? 0.35 : 1.0;
+                background: Theme.bg-flyout;
+
+                animate x { duration: 220ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1.0); }
+                animate opacity { duration: 220ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1.0); }
+
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 18px;
+                    alignment: start;
+
+                    HorizontalLayout {
+                        height: 30px;
+                        alignment: space-between;
+
+                        Text {
+                            text: I18n.home-quick-access;
+                            color: Theme.text-primary;
+                            font-size: 15.5px;
+                            font-weight: 400;
+                            vertical-alignment: center;
+                        }
+
+                        Rectangle {
+                            height: 28px;
+                            border-radius: 4px;
+                            background: more-ta.has-hover ? Theme.bg-nav-hover : Theme.bg-card;
+                            border-width: 1px;
+                            border-color: Theme.border-card;
+
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 8px;
+                                spacing: 5px;
+                                Text {
+                                    text: I18n.flyout-more;
+                                    color: Theme.text-primary;
+                                    font-size: 12.5px;
+                                    vertical-alignment: center;
+                                }
+                                IconChevronRight {
+                                    y: (parent.height - self.height) / 2;
+                                }
+                            }
+
+                            more-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.view-mode = 1; }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+
+                        FlyoutTile {
+                            icon: @image-url("../assets/icons/color_picker.png");
+                            label: I18n.mod-cp;
+                            opacity: root.cp-enabled ? 1.0 : 0.45;
+                            clicked => {
+                                if (root.cp-enabled) {
+                                    root.launch-color-picker();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // COVER PAGE (VIEW 1): 所有应用 — slides in from right to cover 快速访问
+            all-apps-page := Rectangle {
+                x: root.view-mode == 1 ? 0px : parent.width;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                visible: root.view-mode == 1 || self.x < parent.width - 0.5px;
+                background: Theme.bg-flyout;
+
+                animate x { duration: 220ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1.0); }
+
+                // Subtle vertical seam visible only while sliding over base page
+                if self.x > 0.5px: Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 1px;
+                    height: parent.height;
+                    background: Theme.border-subtle;
+                }
+
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 18px;
+                    alignment: start;
+
+                    HorizontalLayout {
+                        height: 30px;
+                        alignment: space-between;
+
+                        Text {
+                            text: I18n.flyout-all-apps;
+                            color: Theme.text-primary;
+                            font-size: 15.5px;
+                            font-weight: 400;
+                            vertical-alignment: center;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: end;
+
+                            Rectangle {
+                                width: 28px;
+                                height: 28px;
+                                border-radius: 4px;
+                                background: sort-ta.has-hover ? Theme.bg-nav-hover : transparent;
+                                IconSort {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                                sort-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.sort-reversed = !root.sort-reversed; }
+                                }
+                            }
+
+                            Rectangle {
+                                height: 28px;
+                                border-radius: 4px;
+                                background: back-ta.has-hover ? Theme.bg-nav-hover : Theme.bg-card;
+                                border-width: 1px;
+                                border-color: Theme.border-card;
+
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 10px;
+                                    spacing: 5px;
+                                    IconChevronLeft {
+                                        y: (parent.height - self.height) / 2;
+                                    }
+                                    Text {
+                                        text: I18n.flyout-back;
+                                        color: Theme.text-primary;
+                                        font-size: 12.5px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                back-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.view-mode = 0; }
+                                }
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 2px;
+                        alignment: start;
+
+                        if !root.sort-reversed: FlyoutAppRow {
+                            icon: @image-url("../assets/icons/always_on_top.png");
+                            label: I18n.mod-aot;
+                            checked <=> root.aot-enabled;
+                            toggled(v) => { root.aot-toggled(v); }
+                            clicked => { root.open-aot-settings(); }
+                        }
+                        FlyoutAppRow {
+                            icon: @image-url("../assets/icons/color_picker.png");
+                            label: I18n.mod-cp;
+                            checked <=> root.cp-enabled;
+                            toggled(v) => { root.cp-toggled(v); }
+                            clicked => { root.open-cp-settings(); }
+                        }
+                        if root.sort-reversed: FlyoutAppRow {
+                            icon: @image-url("../assets/icons/always_on_top.png");
+                            label: I18n.mod-aot;
+                            checked <=> root.aot-enabled;
+                            toggled(v) => { root.aot-toggled(v); }
+                            clicked => { root.open-aot-settings(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Footer Bar: ONLY the Settings Gear button (clicking opens 常规 General settings)
+        Rectangle {
+            height: 48px;
+            background: Theme.bg-flyout-footer;
+
+            Rectangle {
+                y: 0px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.border-subtle;
+            }
+
+            HorizontalLayout {
+                padding-right: 12px;
+                alignment: end;
+
+                Rectangle {
+                    width: 34px;
+                    height: 34px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 5px;
+                    background: gear-ta.has-hover ? Theme.bg-nav-hover : transparent;
+                    IconSettings {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    gear-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-general-settings(); }
+                    }
+                }
+            }
+        }
+    }
+}

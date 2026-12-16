@@ -1,0 +1,39 @@
+export struct ColorFormatRow {
+    id: string,
+    label: string,
+    value: string,
+    enabled: bool,
+}
+
+export struct HistorySwatch {
+    hex: string,
+    color: color,
+    selected: bool,
+}
+
+export struct ShadeItem {
+    hex: string,
+    color: color,
+    is-center: bool,
+    dark-text: bool,
+}
+
+export struct SearchHit {
+    title: string,
+    subtitle: string,
+    target-page: int,
+}
+
+export struct ConflictModuleEntry {
+    module-idx: int,
+    shortcut-name: string,
+    module-name: string,
+}
+
+export struct ConflictGroupItem {
+    hotkey-id: string,
+    keys: [string],
+    ignored: bool,
+    modules: [ConflictModuleEntry],
+    has-system-conflict: bool,
+}

@@ -1,0 +1,460 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { I18n } from "i18n.slint";
+import {
+    IconClose, IconEditPen, IconChevronRight, IconCheckBadge, IconWinColor
+} from "icons.slint";
+import {
+    FluentCheckBox, KeycapRow, HotkeyRecorderModal
+} from "components.slint";
+import { ConflictGroupItem } from "types.slint";
+
+/// Windows 11 Shortcut Conflicts resolution window (matching official PowerToys Shortcut Conflicts UI)
+export component ConflictsWindow inherits Window {
+    title: I18n.conflicts-window-title;
+    icon: @image-url("../assets/icons/powertoys.png");
+    default-font-family: "Microsoft YaHei UI";
+    no-frame: true;
+    preferred-width: 780px;
+    preferred-height: 540px;
+    min-width: 620px;
+    min-height: 400px;
+    background: Theme.bg-chrome;
+
+    in property <[ConflictGroupItem]> groups: [];
+
+    // Embedded Hotkey Recording Modal state
+    in-out property <bool> hotkey-dialog-open: false;
+    in-out property <[string]> hk-dialog-keys: [];
+    in-out property <string> hk-dialog-warning: "";
+    in-out property <bool> hk-dialog-can-save: true;
+
+    callback drag-window();
+    callback resize-window(int);
+    callback close-window();
+    callback toggle-ignore(string, bool);
+    callback edit-module-hotkey(int);
+    callback open-module-page(int);
+    callback open-windows-shortcuts-docs();
+
+    callback hotkey-dialog-reset();
+    callback hotkey-dialog-clear();
+    callback hotkey-dialog-save();
+    callback hotkey-dialog-cancel();
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.bg-chrome;
+
+        VerticalLayout {
+            spacing: 0px;
+
+            // Custom frameless Win11 titlebar matching official Conflicts dialog
+            Rectangle {
+                height: 44px;
+                background: Theme.bg-chrome;
+
+                TouchArea {
+                    property <bool> armed: false;
+                    property <length> dx: 0px;
+                    property <length> dy: 0px;
+                    pointer-event(ev) => {
+                        if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                            self.armed = true;
+                            self.dx = self.mouse-x;
+                            self.dy = self.mouse-y;
+                        } else if (ev.kind == PointerEventKind.move && self.armed && self.pressed) {
+                            if (abs(self.mouse-x - self.dx) > 4px || abs(self.mouse-y - self.dy) > 4px) {
+                                self.armed = false;
+                                root.drag-window();
+                            }
+                        } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                            self.armed = false;
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    x: 16px;
+                    height: parent.height;
+                    width: parent.width - 72px;
+                    spacing: 12px;
+                    alignment: start;
+
+                    Image {
+                        source: Theme.dark
+                            ? @image-url("../assets/icons/powertoys_dark.png")
+                            : @image-url("../assets/icons/powertoys.png");
+                        width: 16px;
+                        height: 16px;
+                        y: (parent.height - self.height) / 2;
+                        image-fit: contain;
+                    }
+
+                    Text {
+                        text: I18n.conflicts-window-title;
+                        color: Theme.text-primary;
+                        font-size: 12.5px;
+                        font-weight: 400;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    x: parent.width - 46px;
+                    y: 0px;
+                    width: 46px;
+                    height: 36px;
+                    background: cls-ta.has-hover ? Theme.close-hover : transparent;
+
+                    IconClose {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        stroke-color: cls-ta.has-hover ? #ffffff : Theme.text-primary;
+                    }
+
+                    cls-ta := TouchArea {
+                        clicked => { root.close-window(); }
+                    }
+                }
+            }
+
+            // Explanatory lead text
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-top: 4px;
+                padding-bottom: 18px;
+
+                Text {
+                    text: I18n.conflicts-desc;
+                    color: Theme.text-secondary;
+                    font-size: 13.5px;
+                    font-weight: 400;
+                    wrap: word-wrap;
+                }
+            }
+
+            // Empty state when no conflicts exist
+            if root.groups.length == 0: Rectangle {
+                vertical-stretch: 1;
+                background: transparent;
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    padding: 24px;
+
+                    HorizontalLayout {
+                        alignment: center;
+                        IconCheckBadge {}
+                    }
+
+                    Text {
+                        text: I18n.conflicts-empty-title;
+                        color: Theme.text-primary;
+                        font-size: 16px;
+                        font-weight: 400;
+                        horizontal-alignment: center;
+                    }
+
+                    Text {
+                        text: I18n.conflicts-empty-desc;
+                        color: Theme.text-secondary;
+                        font-size: 13.5px;
+                        font-weight: 400;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+
+            // Scrollable conflict group cards matching official screenshot
+            if root.groups.length > 0: ScrollView {
+                vertical-stretch: 1;
+                content-height: list-col.preferred-height + 24px;
+
+                list-col := VerticalLayout {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-bottom: 24px;
+                    spacing: 14px;
+                    alignment: start;
+
+                    for grp in root.groups: Rectangle {
+                        background: Theme.bg-card;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: Theme.border-card;
+                        clip: true;
+
+                        VerticalLayout {
+                            spacing: 0px;
+
+                            // Card Header: [Win][Shift][N] 冲突     [ ] 忽略冲突
+                            Rectangle {
+                                height: 54px;
+                                background: transparent;
+
+                                HorizontalLayout {
+                                    padding-left: 18px;
+                                    padding-right: 18px;
+                                    alignment: space-between;
+
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        alignment: start;
+
+                                        Rectangle {
+                                            height: 28px;
+                                            y: (parent.height - self.height) / 2;
+                                            KeycapRow {
+                                                keys: grp.keys;
+                                                accent-style: false;
+                                                enabled: true;
+                                            }
+                                        }
+
+                                        Text {
+                                            text: I18n.conflict-label;
+                                            color: Theme.text-primary;
+                                            font-size: 14.5px;
+                                            font-weight: 400;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    FluentCheckBox {
+                                        y: (parent.height - self.height) / 2;
+                                        checked: grp.ignored;
+                                        label: I18n.ignore-conflict;
+                                        toggled(v) => { root.toggle-ignore(grp.hotkey-id, v); }
+                                    }
+                                }
+                            }
+
+                            // Conflicting RustToys module entries
+                            for entry in grp.modules: VerticalLayout {
+                                spacing: 0px;
+
+                                Rectangle {
+                                    height: 1px;
+                                    background: Theme.border-subtle;
+                                }
+
+                                Rectangle {
+                                    height: 68px;
+                                    background: mod-row-ta.has-hover ? Theme.bg-card-hover : transparent;
+
+                                    mod-row-ta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.open-module-page(entry.module-idx); }
+                                    }
+
+                                    HorizontalLayout {
+                                        padding-left: 18px;
+                                        padding-right: 14px;
+                                        alignment: space-between;
+
+                                        HorizontalLayout {
+                                            spacing: 16px;
+                                            alignment: start;
+
+                                            Image {
+                                                source: entry.module-idx == 0
+                                                    ? @image-url("../assets/icons/always_on_top.png")
+                                                    : @image-url("../assets/icons/color_picker.png");
+                                                width: 24px;
+                                                height: 24px;
+                                                y: (parent.height - self.height) / 2;
+                                                image-fit: contain;
+                                            }
+
+                                            VerticalLayout {
+                                                alignment: center;
+                                                spacing: 3px;
+                                                Text {
+                                                    text: entry.shortcut-name;
+                                                    color: Theme.text-primary;
+                                                    font-size: 14.5px;
+                                                    font-weight: 400;
+                                                }
+                                                Text {
+                                                    text: entry.module-name;
+                                                    color: Theme.text-secondary;
+                                                    font-size: 12.5px;
+                                                    font-weight: 400;
+                                                }
+                                            }
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            alignment: end;
+
+                                            Rectangle {
+                                                height: 28px;
+                                                y: (parent.height - self.height) / 2;
+                                                KeycapRow {
+                                                    keys: grp.keys;
+                                                    accent-style: false;
+                                                    conflict-style: !grp.ignored;
+                                                    enabled: true;
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                width: 32px;
+                                                height: 32px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: 4px;
+                                                background: edit-ta.has-hover ? Theme.bg-nav-hover : transparent;
+                                                IconEditPen {
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+                                                edit-ta := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.edit-module-hotkey(entry.module-idx); }
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                width: 28px;
+                                                height: 32px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: 4px;
+                                                background: nav-ta.has-hover ? Theme.bg-nav-hover : transparent;
+                                                IconChevronRight {
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+                                                nav-ta := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.open-module-page(entry.module-idx); }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Windows System Shortcut row (when conflicting with OS reserved hotkey)
+                            if grp.has-system-conflict: VerticalLayout {
+                                spacing: 0px;
+
+                                Rectangle {
+                                    height: 1px;
+                                    background: Theme.border-subtle;
+                                }
+
+                                Rectangle {
+                                    height: 68px;
+                                    background: transparent;
+
+                                    HorizontalLayout {
+                                        padding-left: 18px;
+                                        padding-right: 18px;
+                                        alignment: space-between;
+
+                                        HorizontalLayout {
+                                            spacing: 16px;
+                                            alignment: start;
+
+                                            IconWinColor {
+                                                icon-size: 22px;
+                                                y: (parent.height - self.height) / 2;
+                                                opacity: 0.72;
+                                            }
+
+                                            VerticalLayout {
+                                                alignment: center;
+                                                spacing: 3px;
+                                                Text {
+                                                    text: I18n.sys-shortcut-title;
+                                                    color: Theme.text-secondary;
+                                                    font-size: 14.5px;
+                                                    font-weight: 400;
+                                                }
+                                                Text {
+                                                    text: I18n.sys-shortcut-desc;
+                                                    color: Theme.text-tertiary;
+                                                    font-size: 12.5px;
+                                                    font-weight: 400;
+                                                }
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            height: 30px;
+                                            y: (parent.height - self.height) / 2;
+                                            border-radius: 4px;
+                                            background: docs-ta.has-hover ? Theme.bg-nav-hover : transparent;
+
+                                            HorizontalLayout {
+                                                padding-left: 8px;
+                                                padding-right: 8px;
+                                                Text {
+                                                    text: I18n.view-win-shortcuts;
+                                                    color: docs-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                                                    font-size: 13.5px;
+                                                    font-weight: 400;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+
+                                            docs-ta := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.open-windows-shortcuts-docs(); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Embedded Hotkey Recording Modal (resolve conflicts without leaving this window)
+        if root.hotkey-dialog-open: HotkeyRecorderModal {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            keys: root.hk-dialog-keys;
+            warning: root.hk-dialog-warning;
+            can-save: root.hk-dialog-can-save;
+            reset-clicked => { root.hotkey-dialog-reset(); }
+            clear-clicked => { root.hotkey-dialog-clear(); }
+            save-clicked => { root.hotkey-dialog-save(); }
+            cancel-clicked => { root.hotkey-dialog-cancel(); }
+        }
+
+        // Frameless resize edges
+        TouchArea {
+            x: 0px; y: 6px; width: 5px; height: parent.height - 12px;
+            mouse-cursor: ew-resize;
+            pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { root.resize-window(0); } }
+        }
+        TouchArea {
+            x: parent.width - 5px; y: 6px; width: 5px; height: parent.height - 12px;
+            mouse-cursor: ew-resize;
+            pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { root.resize-window(1); } }
+        }
+        TouchArea {
+            x: 6px; y: parent.height - 5px; width: parent.width - 12px; height: 5px;
+            mouse-cursor: ns-resize;
+            pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { root.resize-window(3); } }
+        }
+        TouchArea {
+            x: parent.width - 8px; y: parent.height - 8px; width: 8px; height: 8px;
+            mouse-cursor: nwse-resize;
+            pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { root.resize-window(7); } }
+        }
+    }
+}

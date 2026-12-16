@@ -1,0 +1,45 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/winapi-ext",
+    "crates/modules/always-on-top",
+    "crates/modules/color-picker",
+    "crates/ui",
+    "crates/app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+slint = { version = "1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-software",
+    "raw-window-handle-06",
+    "unstable-winit-030",
+] }
+slint-build = "1.19.1"
+windows = "0.101.0"
+tray-icon = "0.28.0"
+crossbeam-channel = "0.5.17"
+serde = { version = "1.0", features = ["derive"] }
+toml = "0.8"
+parking_lot = "0.12"
+
+rusttoys-core = { path = "crates/core" }
+rusttoys-winapi = { path = "crates/winapi-ext" }
+rusttoys-always-on-top = { path = "crates/modules/always-on-top" }
+rusttoys-color-picker = { path = "crates/modules/color-picker" }
+rusttoys-ui = { path = "crates/ui" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
