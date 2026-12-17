@@ -10,7 +10,42 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, KEY_READ, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
 };
-use windows::core::PCWSTR;
+use windows::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
+use windows::core::{BOOL, PCWSTR, w};
+
+pub fn animations_enabled() -> bool {
+    let mut enabled = BOOL::default();
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&raw mut enabled).cast()),
+            Default::default(),
+        )
+        .is_ok()
+            && enabled.as_bool()
+    }
+}
+
+pub fn transparency_enabled() -> bool {
+    use windows::Win32::System::Registry::{RRF_RT_REG_DWORD, RegGetValueW};
+
+    let mut enabled = 0u32;
+    let mut size = std::mem::size_of_val(&enabled) as u32;
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+            w!("EnableTransparency"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut enabled).cast()),
+            Some(&mut size),
+        )
+        .is_ok()
+            && enabled != 0
+    }
+}
 
 fn to_wide(s: &str) -> Vec<u16> {
     OsStr::new(s)

@@ -8,7 +8,7 @@ import {
     IconLanguage
 } from "icons.slint";
 import {
-    FluentToggle, FluentCheckBox, FluentSlider, FluentComboBox,
+    FlyoutSurface, FluentToggle, FluentCheckBox, FluentSlider, FluentComboBox,
     KeycapRow, SectionTitle, CaptionButton, NavGroupHeader, NavChildItem,
     HotkeyRecorderModal
 } from "components.slint";
@@ -26,6 +26,27 @@ export {
     ConflictGroupItem, ConflictModuleEntry
 }
 
+component SettingLabel inherits VerticalLayout {
+    in property <string> title;
+    in property <string> description;
+
+    horizontal-stretch: 1;
+    alignment: center;
+    spacing: 3px;
+    Text {
+        text: root.title;
+        color: Theme.text-primary;
+        font-size: 14.5px;
+        wrap: word-wrap;
+    }
+    Text {
+        text: root.description;
+        color: Theme.text-secondary;
+        font-size: 12.5px;
+        wrap: word-wrap;
+    }
+}
+
 component TopLevelNavItem inherits Rectangle {
     in property <string> label;
     in property <bool> active: false;
@@ -35,15 +56,7 @@ component TopLevelNavItem inherits Rectangle {
     border-radius: 4px;
     background: active ? Theme.bg-nav-selected : (ta.has-hover ? Theme.bg-nav-hover : transparent);
 
-    Rectangle {
-        visible: root.active;
-        x: 2px;
-        y: (parent.height - self.height) / 2;
-        width: 3px;
-        height: 16px;
-        border-radius: 1.5px;
-        background: Theme.accent;
-    }
+    animate background { duration: Theme.motion ? 120ms : 0ms; }
 
     HorizontalLayout {
         padding-left: 12px;
@@ -181,7 +194,7 @@ export component MainWindow inherits Window {
     no-frame: true;
     preferred-width: 1120px;
     preferred-height: 700px;
-    min-width: 860px;
+    min-width: 480px;
     min-height: 540px;
     background: Theme.bg-chrome;
 
@@ -189,9 +202,29 @@ export component MainWindow inherits Window {
     in-out property <int> active-page: 0;
     in-out property <bool> is-maximized: false;
 
-    // Centered responsive search bar geometry (matching Screenshot 4 & 5)
-    property <length> search-w: clamp(root.width * 0.38, 380px, 560px);
-    property <length> search-x: clamp((root.width - root.search-w) / 2, 200px, root.width - 152px - root.search-w);
+    // Match the PowerToys NavigationView and compact title bar breakpoints.
+    private property <bool> compact-nav: root.width < 1007px;
+    private property <bool> compact-title: root.width < 900px;
+    private property <bool> drawer-open: false;
+    changed compact-nav => { root.drawer-open = false; }
+    changed active-page => { root.drawer-open = false; }
+    changed search-popup-open => { if (root.search-popup-open) { root.drawer-open = false; } }
+
+    function toggle-drawer() {
+        bg-focus.focus();
+        root.search-popup-open = false;
+        root.drawer-open = !root.drawer-open;
+    }
+
+    function navigate(page: int) {
+        bg-focus.focus();
+        root.drawer-open = false;
+        root.active-page = page;
+        content-scroll.content-y = 0px;
+    }
+
+    property <length> search-w: compact-title ? root.width - 260px : clamp(root.width * 0.38, 380px, 560px);
+    property <length> search-x: compact-title ? 80px : (root.width - root.search-w) / 2;
 
     // Collapsible Sidebar Groups
     in-out property <bool> grp-system-open: true;
@@ -270,6 +303,13 @@ export component MainWindow inherits Window {
 
     // Hidden FocusScope to cleanly blur search input when clicking anywhere outside it
     bg-focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape && root.drawer-open) {
+                root.drawer-open = false;
+                return accept;
+            }
+            reject
+        }
         width: 0px;
         height: 0px;
     }
@@ -277,7 +317,7 @@ export component MainWindow inherits Window {
     Rectangle {
         width: parent.width;
         height: parent.height;
-        background: Theme.bg-chrome;
+        background: Theme.backdrop;
 
         VerticalLayout {
             spacing: 0px;
@@ -285,7 +325,6 @@ export component MainWindow inherits Window {
             // ==================== INTEGRATED TITLE BAR WITH CENTERED SEARCH (SCREENSHOT 4 & 5) ====================
             Rectangle {
                 height: 48px;
-                background: Theme.bg-chrome;
 
                 // Drag layer + blur search box on click
                 drag-ta := TouchArea {
@@ -320,9 +359,33 @@ export component MainWindow inherits Window {
                     }
                 }
 
+                if root.compact-nav: Rectangle {
+                    x: 6px;
+                    y: 6px;
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 5px;
+                    background: menu-button.pressed ? Theme.bg-nav-selected
+                        : menu-button.has-hover ? Theme.bg-nav-hover : transparent;
+                    accessible-role: button;
+                    accessible-label: I18n.en ? "Toggle navigation" : "展开或收起导航";
+                    accessible-action-default => { root.toggle-drawer(); }
+                    for line in 3: Rectangle {
+                        x: 10px;
+                        y: 12px + line * 5px;
+                        width: 16px;
+                        height: 1.5px;
+                        border-radius: 0.75px;
+                        background: Theme.text-primary;
+                    }
+                    menu-button := TouchArea {
+                        clicked => { root.toggle-drawer(); }
+                    }
+                }
+
                 // Left App Icon + Title
                 HorizontalLayout {
-                    x: 16px;
+                    x: root.compact-nav ? 50px : 16px;
                     y: 0px;
                     height: parent.height;
                     width: 180px;
@@ -339,7 +402,7 @@ export component MainWindow inherits Window {
                         image-fit: contain;
                     }
 
-                    Text {
+                    if !root.compact-title: Text {
                         text: I18n.app-settings-title;
                         color: Theme.text-primary;
                         font-size: 12.5px;
@@ -348,7 +411,7 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                // Centered wider Search Box in Titlebar
+                // Leave a draggable gap before the caption buttons.
                 Rectangle {
                     x: root.search-x;
                     y: 7px;
@@ -398,6 +461,7 @@ export component MainWindow inherits Window {
                             }
 
                             search-input := TextInput {
+                                changed has-focus => { if (self.has-focus) { root.drawer-open = false; } }
                                 text <=> root.search-query;
                                 color: Theme.text-primary;
                                 font-size: 13.5px;
@@ -466,15 +530,31 @@ export component MainWindow inherits Window {
                 }
             }
 
-            // ==================== MAIN BODY: SIDEBAR + RESPONSIVE CENTERED CONTENT ====================
-            HorizontalLayout {
+            // Keep the same navigation tree and group state in both modes.
+            Rectangle {
                 vertical-stretch: 1;
-                spacing: 0px;
+                clip: true;
 
-                // LEFT NAVIGATION SIDEBAR (Clean: zero bottom footer items per requirement 7)
-                Rectangle {
-                    width: 264px;
-                    background: Theme.bg-chrome;
+                if root.compact-nav && root.drawer-open: TouchArea {
+                    z: 1;
+                    clicked => { root.drawer-open = false; }
+                    scroll-event(event) => { accept }
+                }
+
+                sidebar := Rectangle {
+                    z: 2;
+                    x: root.compact-nav && !root.drawer-open ? -self.width : 0px;
+                    y: 0px;
+                    width: root.compact-nav ? 320px : 264px;
+                    height: parent.height;
+                    background: root.compact-nav ? Theme.flyout-layer : transparent;
+                    animate x { duration: root.compact-nav && Theme.motion ? 200ms : 0ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+
+                    if root.compact-nav: Rectangle {
+                        x: parent.width - 1px;
+                        width: 1px;
+                        background: Theme.border-subtle;
+                    }
 
                     // Clicking empty sidebar blurs search input
                     TouchArea {
@@ -491,25 +571,17 @@ export component MainWindow inherits Window {
                         padding-bottom: 10px;
                         spacing: 2px;
 
-                        TopLevelNavItem {
+                        home-nav := TopLevelNavItem {
                             label: I18n.nav-home;
                             active: root.active-page == 0;
-                            clicked => {
-                                bg-focus.focus();
-                                root.active-page = 0;
-                                content-scroll.content-y = 0px;
-                            }
+                            clicked => { root.navigate(0); }
                             IconHome { y: (parent.height - self.height) / 2; }
                         }
 
-                        TopLevelNavItem {
+                        general-nav := TopLevelNavItem {
                             label: I18n.nav-general;
                             active: root.active-page == 1;
-                            clicked => {
-                                bg-focus.focus();
-                                root.active-page = 1;
-                                content-scroll.content-y = 0px;
-                            }
+                            clicked => { root.navigate(1); }
                             IconSettings { y: (parent.height - self.height) / 2; }
                         }
 
@@ -524,13 +596,14 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        ScrollView {
+                        nav-scroll := ScrollView {
+                            property <length> row-gap: 2px;
                             vertical-stretch: 1;
                             VerticalLayout {
-                                spacing: 2px;
+                                spacing: nav-scroll.row-gap;
                                 alignment: start;
 
-                                NavGroupHeader {
+                                system-nav := NavGroupHeader {
                                     icon: @image-url("../assets/icons/system_tools.png");
                                     label: I18n.nav-system-tools;
                                     expanded <=> root.grp-system-open;
@@ -539,14 +612,10 @@ export component MainWindow inherits Window {
                                     icon: @image-url("../assets/icons/color_picker.png");
                                     label: I18n.mod-cp;
                                     active: root.active-page == 3;
-                                    clicked => {
-                                        bg-focus.focus();
-                                        root.active-page = 3;
-                                        content-scroll.content-y = 0px;
-                                    }
+                                    clicked => { root.navigate(3); }
                                 }
 
-                                NavGroupHeader {
+                                window-nav := NavGroupHeader {
                                     icon: @image-url("../assets/icons/windowing_layouts.png");
                                     label: I18n.nav-window-layout;
                                     expanded <=> root.grp-window-open;
@@ -555,21 +624,40 @@ export component MainWindow inherits Window {
                                     icon: @image-url("../assets/icons/always_on_top.png");
                                     label: I18n.mod-aot;
                                     active: root.active-page == 2;
-                                    clicked => {
-                                        bg-focus.focus();
-                                        root.active-page = 2;
-                                        content-scroll.content-y = 0px;
-                                    }
+                                    clicked => { root.navigate(2); }
                                 }
                             }
                         }
+                    }
+
+                    // The faster edge stretches the marker, then the trailing edge catches up.
+                    Rectangle {
+                        property <length> target: root.active-page == 0 ? home-nav.y
+                            : root.active-page == 1 ? general-nav.y
+                            : nav-scroll.y + nav-scroll.content-y + (root.active-page == 3
+                                ? system-nav.y + (root.grp-system-open ? system-nav.height + nav-scroll.row-gap : 0px)
+                                : window-nav.y + (root.grp-window-open ? window-nav.height + nav-scroll.row-gap : 0px));
+                        property <length> leading: target;
+                        property <length> trailing: target;
+                        animate leading { duration: Theme.motion ? 230ms : 0ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+                        animate trailing { duration: Theme.motion ? 230ms : 0ms; easing: cubic-bezier(0.45, 0, 0.2, 1); }
+                        x: home-nav.x + 2px;
+                        y: min(leading, trailing) + (home-nav.height - 16px) / 2;
+                        width: 3px;
+                        height: 16px + abs(leading - trailing);
+                        border-radius: 1.5px;
+                        background: Theme.accent;
                     }
                 }
 
                 // RIGHT CONTENT AREA (Unified seamless Mica background + Sticky Fixed Page Title Header)
                 content-canvas := Rectangle {
-                    horizontal-stretch: 1;
-                    background: Theme.bg-chrome;
+                    x: root.compact-nav ? 0px : sidebar.width;
+                    y: 0px;
+                    width: parent.width - self.x;
+                    height: parent.height;
+                    property <length> page-width: min(self.width - (root.compact-nav ? 40px : 84px), 1020px);
+                    background: Theme.content-layer;
                     clip: true;
 
                     VerticalLayout {
@@ -578,7 +666,6 @@ export component MainWindow inherits Window {
                         // STICKY FIXED PAGE TITLE BAR (remains pinned at top when scrolling!)
                         Rectangle {
                             height: 68px;
-                            background: Theme.bg-chrome;
 
                             TouchArea {
                                 clicked => {
@@ -590,7 +677,7 @@ export component MainWindow inherits Window {
                             Rectangle {
                                 x: (parent.width - 14px - self.width) / 2;
                                 y: 0px;
-                                width: min(content-canvas.width - 84px, 1020px);
+                                width: content-canvas.page-width;
                                 height: parent.height;
 
                                 Text {
@@ -616,7 +703,6 @@ export component MainWindow inherits Window {
                             Rectangle {
                                 width: content-canvas.width - 14px;
                                 height: max(content-scroll.height, inner-vl.preferred-height + 44px);
-                                background: Theme.bg-chrome;
 
                                 // Clicking any blank space inside scroll canvas blurs search input
                                 TouchArea {
@@ -630,7 +716,7 @@ export component MainWindow inherits Window {
                                 Rectangle {
                                     x: (parent.width - self.width) / 2;
                                     y: 6px;
-                                    width: min(content-canvas.width - 84px, 1020px);
+                                    width: content-canvas.page-width;
                                     height: inner-vl.preferred-height;
 
                                     inner-vl := VerticalLayout {
@@ -733,14 +819,17 @@ export component MainWindow inherits Window {
                                             }
                                         }
 
-                                        // Official 58% Left (Quick Access + Shortcuts) / 42% Right (Utilities) split matching Screenshot 7
-                                        HorizontalLayout {
-                                            spacing: 16px;
-                                            alignment: stretch;
+                                        // Stack the cards before shortcuts and utility switches compete for space.
+                                        cards := Rectangle {
+                                            property <bool> stacked: self.width < 700px;
+                                            property <length> gap: 16px;
+                                            height: stacked ? shortcuts.height + gap + utilities.height : shortcuts.height;
 
-                                            // LEFT COLUMN (58%)
-                                            VerticalLayout {
-                                                horizontal-stretch: 58;
+                                            shortcuts := VerticalLayout {
+                                                x: 0px;
+                                                y: 0px;
+                                                width: cards.stacked ? cards.width : (cards.width - cards.gap) * 0.58;
+                                                height: self.preferred-height;
                                                 spacing: 16px;
 
                                                 // Quick Access Card (only Color Picker, uniform fixed-size tiles, no Always on Top)
@@ -797,7 +886,7 @@ export component MainWindow inherits Window {
                                                         }
 
                                                         HorizontalLayout {
-                                                            height: 30px;
+                                                            min-height: 30px;
                                                             spacing: 12px;
 
                                                             HorizontalLayout {
@@ -811,6 +900,7 @@ export component MainWindow inherits Window {
                                                                 }
                                                                 Text {
                                                                     text: I18n.home-activate-aot;
+                                                                    wrap: word-wrap;
                                                                     color: Theme.text-primary;
                                                                     font-size: 14px;
                                                                     font-weight: 400;
@@ -833,7 +923,7 @@ export component MainWindow inherits Window {
                                                         Rectangle { height: 1px; background: Theme.border-subtle; }
 
                                                         HorizontalLayout {
-                                                            height: 30px;
+                                                            min-height: 30px;
                                                             spacing: 12px;
 
                                                             HorizontalLayout {
@@ -847,6 +937,7 @@ export component MainWindow inherits Window {
                                                                 }
                                                                 Text {
                                                                     text: I18n.home-activate-cp;
+                                                                    wrap: word-wrap;
                                                                     color: Theme.text-primary;
                                                                     font-size: 14px;
                                                                     font-weight: 400;
@@ -869,9 +960,11 @@ export component MainWindow inherits Window {
                                                 }
                                             }
 
-                                            // RIGHT COLUMN (42%): 实用程序
-                                            Rectangle {
-                                                horizontal-stretch: 42;
+                                            utilities := Rectangle {
+                                                x: cards.stacked ? 0px : shortcuts.width + cards.gap;
+                                                y: cards.stacked ? shortcuts.height + cards.gap : 0px;
+                                                width: cards.width - self.x;
+                                                height: cards.stacked ? self.preferred-height : shortcuts.height;
                                                 background: Theme.bg-card;
                                                 border-radius: 8px;
                                                 border-width: 1px;
@@ -1004,15 +1097,14 @@ export component MainWindow inherits Window {
                                                 padding-right: 18px;
                                                 padding-top: 15px;
                                                 padding-bottom: 15px;
-                                                alignment: space-between;
+                                                spacing: 16px;
 
                                                 HorizontalLayout {
                                                     spacing: 18px;
                                                     IconStartup { y: (parent.height - self.height) / 2; }
-                                                    VerticalLayout {
-                                                        spacing: 3px;
-                                                        Text { text: I18n.gen-startup-title; color: Theme.text-primary; font-size: 14.5px; font-weight: 400; }
-                                                        Text { text: I18n.gen-startup-desc; color: Theme.text-secondary; font-size: 12.5px; font-weight: 400; }
+                                                    SettingLabel {
+                                                        title: I18n.gen-startup-title;
+                                                        description: I18n.gen-startup-desc;
                                                     }
                                                 }
 
@@ -1036,7 +1128,7 @@ export component MainWindow inherits Window {
                                                 padding-right: 18px;
                                                 padding-top: 15px;
                                                 padding-bottom: 15px;
-                                                alignment: space-between;
+                                                spacing: 16px;
 
                                                 HorizontalLayout {
                                                     spacing: 18px;
@@ -1044,10 +1136,9 @@ export component MainWindow inherits Window {
                                                         icon-size: 20px;
                                                         y: (parent.height - self.height) / 2;
                                                     }
-                                                    VerticalLayout {
-                                                        spacing: 3px;
-                                                        Text { text: I18n.gen-min-title; color: Theme.text-primary; font-size: 14.5px; font-weight: 400; }
-                                                        Text { text: I18n.gen-min-desc; color: Theme.text-secondary; font-size: 12.5px; font-weight: 400; }
+                                                    SettingLabel {
+                                                        title: I18n.gen-min-title;
+                                                        description: I18n.gen-min-desc;
                                                     }
                                                 }
 
@@ -1073,15 +1164,14 @@ export component MainWindow inherits Window {
                                                 padding-right: 18px;
                                                 padding-top: 15px;
                                                 padding-bottom: 15px;
-                                                alignment: space-between;
+                                                spacing: 16px;
 
                                                 HorizontalLayout {
                                                     spacing: 18px;
                                                     IconLanguage { y: (parent.height - self.height) / 2; }
-                                                    VerticalLayout {
-                                                        spacing: 3px;
-                                                        Text { text: I18n.gen-lang-title; color: Theme.text-primary; font-size: 14.5px; font-weight: 400; }
-                                                        Text { text: I18n.gen-lang-desc; color: Theme.text-secondary; font-size: 12.5px; font-weight: 400; }
+                                                    SettingLabel {
+                                                        title: I18n.gen-lang-title;
+                                                        description: I18n.gen-lang-desc;
                                                     }
                                                 }
 
@@ -1108,15 +1198,14 @@ export component MainWindow inherits Window {
                                                 padding-right: 18px;
                                                 padding-top: 15px;
                                                 padding-bottom: 15px;
-                                                alignment: space-between;
+                                                spacing: 16px;
 
                                                 HorizontalLayout {
                                                     spacing: 18px;
                                                     IconPalette { y: (parent.height - self.height) / 2; }
-                                                    VerticalLayout {
-                                                        spacing: 3px;
-                                                        Text { text: I18n.gen-theme-title; color: Theme.text-primary; font-size: 14.5px; font-weight: 400; }
-                                                        Text { text: I18n.gen-theme-desc; color: Theme.text-secondary; font-size: 12.5px; font-weight: 400; }
+                                                    SettingLabel {
+                                                        title: I18n.gen-theme-title;
+                                                        description: I18n.gen-theme-desc;
                                                     }
                                                 }
 
@@ -1230,7 +1319,7 @@ export component MainWindow inherits Window {
                                         SectionTitle { text: I18n.sec-activation; top-gap: 18px; }
 
                                         Rectangle {
-                                            height: 68px;
+                                            min-height: 68px;
                                             background: aot-hk-row-ta.has-hover ? Theme.bg-card-hover : Theme.bg-card;
                                             border-radius: 6px;
                                             border-width: 1px;
@@ -1244,16 +1333,16 @@ export component MainWindow inherits Window {
                                             HorizontalLayout {
                                                 padding-left: 18px;
                                                 padding-right: 14px;
-                                                alignment: space-between;
+                                                spacing: 16px;
+                                                padding-top: 12px;
+                                                padding-bottom: 12px;
 
                                                 HorizontalLayout {
                                                     spacing: 18px;
                                                     IconKeyboard { y: (parent.height - self.height) / 2; }
-                                                    VerticalLayout {
-                                                        alignment: center;
-                                                        spacing: 3px;
-                                                        Text { text: I18n.hk-title; color: Theme.text-primary; font-size: 14.5px; font-weight: 400; }
-                                                        Text { text: I18n.aot-hk-desc; color: Theme.text-secondary; font-size: 12.5px; font-weight: 400; }
+                                                    SettingLabel {
+                                                        title: I18n.hk-title;
+                                                        description: I18n.aot-hk-desc;
                                                     }
                                                 }
 
@@ -1313,6 +1402,7 @@ export component MainWindow inherits Window {
                                                             IconBorderFrame { y: (parent.height - self.height) / 2; }
                                                             Text {
                                                                 text: I18n.aot-border-title;
+                                                                wrap: word-wrap;
                                                                 color: Theme.text-primary;
                                                                 font-size: 14.5px;
                                                                 font-weight: 400;
@@ -1527,7 +1617,7 @@ export component MainWindow inherits Window {
 
                                             VerticalLayout {
                                                 Rectangle {
-                                                    height: 62px;
+                                                    min-height: 62px;
                                                     TouchArea {
                                                         mouse-cursor: pointer;
                                                         clicked => { root.aot-excluded-expanded = !root.aot-excluded-expanded; }
@@ -1535,16 +1625,16 @@ export component MainWindow inherits Window {
                                                     HorizontalLayout {
                                                         padding-left: 18px;
                                                         padding-right: 18px;
-                                                        alignment: space-between;
+                                                        spacing: 16px;
+                                                        padding-top: 12px;
+                                                        padding-bottom: 12px;
 
                                                         HorizontalLayout {
                                                             spacing: 18px;
                                                             IconBanCircle { y: (parent.height - self.height) / 2; }
-                                                            VerticalLayout {
-                                                                alignment: center;
-                                                                spacing: 3px;
-                                                                Text { text: I18n.aot-excluded-title; color: Theme.text-primary; font-size: 14.5px; font-weight: 400; }
-                                                                Text { text: I18n.aot-excluded-desc; color: Theme.text-secondary; font-size: 12.5px; font-weight: 400; }
+                                                            SettingLabel {
+                                                                title: I18n.aot-excluded-title;
+                                                                description: I18n.aot-excluded-desc;
                                                             }
                                                         }
 
@@ -1673,7 +1763,7 @@ export component MainWindow inherits Window {
                                         SectionTitle { text: I18n.home-shortcuts; top-gap: 18px; }
 
                                         Rectangle {
-                                            height: 68px;
+                                            min-height: 68px;
                                             background: cp-hk-row-ta.has-hover ? Theme.bg-card-hover : Theme.bg-card;
                                             border-radius: 6px;
                                             border-width: 1px;
@@ -1687,16 +1777,16 @@ export component MainWindow inherits Window {
                                             HorizontalLayout {
                                                 padding-left: 18px;
                                                 padding-right: 14px;
-                                                alignment: space-between;
+                                                spacing: 16px;
+                                                padding-top: 12px;
+                                                padding-bottom: 12px;
 
                                                 HorizontalLayout {
                                                     spacing: 18px;
                                                     IconKeyboard { y: (parent.height - self.height) / 2; }
-                                                    VerticalLayout {
-                                                        alignment: center;
-                                                        spacing: 3px;
-                                                        Text { text: I18n.hk-title; color: Theme.text-primary; font-size: 14.5px; font-weight: 400; }
-                                                        Text { text: I18n.cp-hk-desc; color: Theme.text-secondary; font-size: 12.5px; font-weight: 400; }
+                                                    SettingLabel {
+                                                        title: I18n.hk-title;
+                                                        description: I18n.cp-hk-desc;
                                                     }
                                                 }
 
@@ -1742,7 +1832,7 @@ export component MainWindow inherits Window {
                                                 padding-right: 18px;
                                                 padding-top: 15px;
                                                 padding-bottom: 15px;
-                                                alignment: space-between;
+                                                spacing: 16px;
 
                                                 HorizontalLayout {
                                                     spacing: 18px;
@@ -1750,15 +1840,15 @@ export component MainWindow inherits Window {
                                                         icon-size: 20px;
                                                         y: (parent.height - self.height) / 2;
                                                     }
-                                                    VerticalLayout {
-                                                        spacing: 3px;
-                                                        Text { text: I18n.cp-behavior-title; color: Theme.text-primary; font-size: 14.5px; font-weight: 400; }
-                                                        Text { text: I18n.cp-behavior-desc; color: Theme.text-secondary; font-size: 12.5px; font-weight: 400; }
+                                                    SettingLabel {
+                                                        title: I18n.cp-behavior-title;
+                                                        description: I18n.cp-behavior-desc;
                                                     }
                                                 }
 
                                                 FluentComboBox {
                                                     y: (parent.height - self.height) / 2;
+                                                    width: I18n.en ? 244px : 196px;
                                                     options: [I18n.cp-opt-pick-open, I18n.cp-opt-open-only, I18n.cp-opt-pick-only];
                                                     current-index: root.cp-activation-behavior;
                                                     selected(idx) => {
@@ -1780,15 +1870,14 @@ export component MainWindow inherits Window {
                                                 padding-right: 18px;
                                                 padding-top: 15px;
                                                 padding-bottom: 15px;
-                                                alignment: space-between;
+                                                spacing: 16px;
 
                                                 HorizontalLayout {
                                                     spacing: 18px;
                                                     IconPalette { y: (parent.height - self.height) / 2; }
-                                                    VerticalLayout {
-                                                        spacing: 3px;
-                                                        Text { text: I18n.cp-default-fmt-title; color: Theme.text-primary; font-size: 14.5px; font-weight: 400; }
-                                                        Text { text: I18n.cp-default-fmt-desc; color: Theme.text-secondary; font-size: 12.5px; font-weight: 400; }
+                                                    SettingLabel {
+                                                        title: I18n.cp-default-fmt-title;
+                                                        description: I18n.cp-default-fmt-desc;
                                                     }
                                                 }
 
@@ -1887,16 +1976,11 @@ export component MainWindow inherits Window {
                 }
             }
 
-            popup-inner := Rectangle {
+            popup-inner := FlyoutSurface {
                 x: root.search-x;
-                y: 2px;
+                resting-y: 2px;
                 width: root.search-w;
                 height: popup-col.preferred-height + 2px;
-                background: Theme.bg-flyout;
-                border-radius: 7px;
-                border-width: 1px;
-                border-color: Theme.border-strong;
-                clip: true;
 
                 popup-col := VerticalLayout {
                     padding: 6px;
@@ -1935,11 +2019,13 @@ export component MainWindow inherits Window {
                                 horizontal-stretch: 1;
                                 Text {
                                     text: hit.title;
+                                    overflow: elide;
                                     color: Theme.text-primary;
                                     font-size: 13px;
                                 }
                                 Text {
                                     text: hit.subtitle;
+                                    overflow: elide;
                                     color: Theme.text-secondary;
                                     font-size: 11.5px;
                                 }
@@ -1949,7 +2035,7 @@ export component MainWindow inherits Window {
                         hit-ta := TouchArea {
                             mouse-cursor: pointer;
                             clicked => {
-                                root.active-page = hit.target-page;
+                                root.navigate(hit.target-page);
                                 root.search-query = "";
                                 root.search-popup-open = false;
                                 root.search-changed("");

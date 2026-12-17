@@ -1,5 +1,22 @@
+import { Palette } from "std-widgets.slint";
+
 export global Theme {
-    in-out property <bool> dark: false;
+    // Use the same resolved scheme for custom colors and standard Slint widgets.
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+
+    public function apply-dark(enabled: bool) {
+        Palette.color-scheme = enabled ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    in-out property <bool> motion: true;
+    in-out property <bool> transparency: true;
+
+    // In-window layers keep the software renderer independent of desktop composition.
+    out property <brush> backdrop: !transparency ? bg-chrome : dark
+        ? @linear-gradient(135deg, #293441, #202126 52%, #312933)
+        : @linear-gradient(135deg, #dbe9f8, #f3f4f7 52%, #efe2ef);
+    out property <color> content-layer: !transparency ? bg-chrome : dark ? #20202096 : #ffffff70;
+    out property <color> flyout-layer: !transparency ? bg-flyout : dark ? #2c2c2cfc : #fffffffc;
 
     // Authentic Windows 11 Mica / WinUI 3 light & dark palette
     out property <color> bg-chrome: dark ? #202020 : #f3f3f3;

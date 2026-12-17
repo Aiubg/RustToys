@@ -186,6 +186,12 @@ impl SharedAppState {
     }
 }
 
+fn apply_theme(theme: Theme<'_>, dark: bool) {
+    theme.invoke_apply_dark(dark);
+    theme.set_motion(rusttoys_winapi::theme::animations_enabled());
+    theme.set_transparency(rusttoys_winapi::theme::transparency_enabled());
+}
+
 fn sync_all_windows_appearance_and_state(state: &Arc<SharedAppState>) {
     let dark = state.resolve_dark_theme();
     let en = state.resolve_english();
@@ -216,7 +222,7 @@ fn sync_all_windows_appearance_and_state(state: &Arc<SharedAppState>) {
         if let Some(slot) = c.borrow().as_ref()
             && let Some(w) = slot.borrow().as_ref()
         {
-            w.global::<Theme>().set_dark(dark);
+            apply_theme(w.global::<Theme>(), dark);
             w.global::<I18n>().set_en(en);
         }
     });
@@ -225,7 +231,7 @@ fn sync_all_windows_appearance_and_state(state: &Arc<SharedAppState>) {
         if let Some(slot) = c.borrow().as_ref()
             && let Some(w) = slot.borrow().as_ref()
         {
-            w.global::<Theme>().set_dark(dark);
+            apply_theme(w.global::<Theme>(), dark);
             w.global::<I18n>().set_en(en);
         }
     });
@@ -614,7 +620,7 @@ fn build_cp_settings_format_model(enabled_formats: &[ColorFormat]) -> ModelRc<Co
 
 fn populate_main_window(win: &MainWindow, state: &Arc<SharedAppState>) {
     let cfg = state.config.read().clone();
-    win.global::<Theme>().set_dark(state.resolve_dark_theme());
+    apply_theme(win.global::<Theme>(), state.resolve_dark_theme());
     win.global::<I18n>().set_en(state.resolve_english());
 
     win.set_conflict_count(state.count_hotkey_conflicts());
@@ -1185,7 +1191,7 @@ fn toggle_or_open_tray_flyout(
     let Ok(win) = TrayFlyoutWindow::new() else {
         return;
     };
-    win.global::<Theme>().set_dark(state.resolve_dark_theme());
+    apply_theme(win.global::<Theme>(), state.resolve_dark_theme());
     win.global::<I18n>().set_en(state.resolve_english());
     win.set_view_mode(initial_view);
     {
@@ -1316,7 +1322,7 @@ fn toggle_or_open_tray_flyout(
 }
 
 fn populate_color_editor(win: &ColorEditorWindow, state: &Arc<SharedAppState>, color: RgbColor) {
-    win.global::<Theme>().set_dark(state.resolve_dark_theme());
+    apply_theme(win.global::<Theme>(), state.resolve_dark_theme());
     win.global::<I18n>().set_en(state.resolve_english());
 
     let shades = color.generate_shades();
@@ -1477,7 +1483,7 @@ fn open_or_update_color_editor(
 }
 
 fn populate_conflicts_window(win: &ConflictsWindow, state: &Arc<SharedAppState>) {
-    win.global::<Theme>().set_dark(state.resolve_dark_theme());
+    apply_theme(win.global::<Theme>(), state.resolve_dark_theme());
     let en = state.resolve_english();
     win.global::<I18n>().set_en(en);
 

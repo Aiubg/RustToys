@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { I18n } from "i18n.slint";
 import { IconChevronRight, IconChevronLeft, IconSort, IconSettings } from "icons.slint";
-import { FluentToggle } from "components.slint";
+import { FluentToggle, FlyoutSurface } from "components.slint";
 
 component FlyoutTile inherits Rectangle {
     in property <image> icon;
@@ -89,6 +89,14 @@ component FlyoutAppRow inherits Rectangle {
     }
 }
 
+component TrayPanel inherits FlyoutSurface {
+    offset: 18px;
+    border-width: 0px;
+    border-radius: 0px;
+    background: Theme.transparency ? Theme.content-layer : Theme.bg-flyout;
+    VerticalLayout { @children }
+}
+
 /// Exact Screenshot 1 tray flyout proportions (388x468) with single Settings gear at bottom-right
 export component TrayFlyoutWindow inherits Window {
     title: "RustToys";
@@ -97,7 +105,7 @@ export component TrayFlyoutWindow inherits Window {
     always-on-top: true;
     width: 388px;
     height: 468px;
-    background: Theme.bg-flyout;
+    background: Theme.transparency ? Theme.backdrop : Theme.bg-flyout;
 
     in-out property <int> view-mode: 0; // 0=快速访问, 1=所有应用
     in-out property <bool> sort-reversed: false;
@@ -111,14 +119,14 @@ export component TrayFlyoutWindow inherits Window {
     callback aot-toggled(bool);
     callback cp-toggled(bool);
 
-    VerticalLayout {
-        spacing: 0px;
+    TrayPanel {
+        width: parent.width;
+        height: parent.height;
 
         // Animated page stage with Win11 cover-slide transition between 快速访问 and 所有应用
         stage := Rectangle {
             vertical-stretch: 1;
             clip: true;
-            background: Theme.bg-flyout;
 
             // BASE PAGE (VIEW 0): 快速访问 — subtly recedes & dims while covered
             Rectangle {
@@ -127,10 +135,9 @@ export component TrayFlyoutWindow inherits Window {
                 width: parent.width;
                 height: parent.height;
                 opacity: root.view-mode == 1 ? 0.35 : 1.0;
-                background: Theme.bg-flyout;
 
-                animate x { duration: 220ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1.0); }
-                animate opacity { duration: 220ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1.0); }
+                animate x { duration: Theme.motion ? 220ms : 0ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1.0); }
+                animate opacity { duration: Theme.motion ? 220ms : 0ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1.0); }
 
                 VerticalLayout {
                     padding: 20px;
@@ -205,7 +212,7 @@ export component TrayFlyoutWindow inherits Window {
                 visible: root.view-mode == 1 || self.x < parent.width - 0.5px;
                 background: Theme.bg-flyout;
 
-                animate x { duration: 220ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1.0); }
+                animate x { duration: Theme.motion ? 220ms : 0ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1.0); }
 
                 // Subtle vertical seam visible only while sliding over base page
                 if self.x > 0.5px: Rectangle {

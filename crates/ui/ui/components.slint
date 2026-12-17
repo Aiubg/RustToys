@@ -188,6 +188,28 @@ export component FluentSlider inherits Rectangle {
     }
 }
 
+// Each popup instance starts a single transition, including repeated opens.
+export component FlyoutSurface inherits Rectangle {
+    in property <length> resting-y: 0px;
+    in property <length> offset: -10px;
+    private property <bool> entered: false;
+    Timer {
+        interval: 1ms;
+        running: Theme.motion && !root.entered;
+        triggered => { root.entered = true; }
+    }
+
+    y: entered || !Theme.motion ? resting-y : resting-y + offset;
+    opacity: entered || !Theme.motion ? 1 : 0;
+    animate y { duration: Theme.motion ? 190ms : 0ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+    animate opacity { duration: Theme.motion ? 120ms : 0ms; easing: ease-out; }
+    background: Theme.flyout-layer;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    clip: true;
+}
+
 /// Authentic WinUI 3 ComboBox with native floating PopupWindow flyout menu
 export component FluentComboBox inherits Rectangle {
     in property <[string]> options: [];
@@ -231,14 +253,9 @@ export component FluentComboBox inherits Rectangle {
         height: root.options.length * 36px + 10px;
         close-policy: close-on-click-outside;
 
-        menu-box := Rectangle {
+        menu-box := FlyoutSurface {
             width: parent.width;
             height: parent.height;
-            border-radius: 7px;
-            background: Theme.bg-flyout;
-            border-width: 1px;
-            border-color: Theme.border-strong;
-            clip: true;
 
             VerticalLayout {
                 padding: 5px;
@@ -332,7 +349,7 @@ export component KeycapRow inherits HorizontalLayout {
 
     for key in root.keys: Rectangle {
         height: 28px;
-        min-width: 30px;
+        width: max(30px, key-layout.preferred-width);
         border-radius: 4px;
         background: !root.enabled
             ? (Theme.dark ? #4c4c4c : #a6a6a6)
@@ -341,7 +358,7 @@ export component KeycapRow inherits HorizontalLayout {
                 : (root.accent-style ? Theme.keycap-bg : Theme.keycap-subtle-bg));
         border-width: (!root.enabled || (root.accent-style && !root.conflict-style)) ? 0px : 1px;
         border-color: root.conflict-style ? Theme.keycap-conflict-border : Theme.keycap-subtle-border;
-        HorizontalLayout {
+        key-layout := HorizontalLayout {
             padding-left: 10px;
             padding-right: 10px;
             alignment: center;
@@ -425,7 +442,7 @@ export component HotkeyRecorderModal inherits Rectangle {
     }
 
     Rectangle {
-        width: 484px;
+        width: min(484px, parent.width - 24px);
         height: dlg-layout.preferred-height;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
@@ -778,15 +795,7 @@ export component NavChildItem inherits Rectangle {
     border-radius: 4px;
     background: active ? Theme.bg-nav-selected : (ta.has-hover ? Theme.bg-nav-hover : transparent);
 
-    Rectangle {
-        visible: root.active;
-        x: 2px;
-        y: (parent.height - self.height) / 2;
-        width: 3px;
-        height: 16px;
-        border-radius: 1.5px;
-        background: Theme.accent;
-    }
+    animate background { duration: Theme.motion ? 120ms : 0ms; }
 
     HorizontalLayout {
         padding-left: 38px;
