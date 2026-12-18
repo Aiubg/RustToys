@@ -1,4 +1,8 @@
 export global I18n {
+    out property <string> ruler-hero-desc: en
+        ? "Screen Ruler is a quick and easy way to measure pixels on your screen."
+        : "屏幕标尺是用于测量屏幕上像素的快速简便方法。";
+    out property <string> mod-ruler: en ? "Screen Ruler" : "屏幕标尺";
     in-out property <bool> en: false;
 
     // Window & App titles
@@ -68,7 +72,7 @@ export global I18n {
         : "让已置顶的窗口周围显示边框";
     out property <string> aot-color-mode: en ? "Color mode" : "颜色模式";
     out property <string> aot-color-custom: en ? "Custom color" : "自定义颜色";
-    out property <string> aot-border-color: en ? "Custom border color" : "自定义边框颜色";
+    out property <string> aot-border-color: en ? "Color" : "颜色";
     out property <string> aot-opacity: en ? "Opacity (%)" : "不透明度(%)";
     out property <string> aot-thickness: en ? "Thickness (px)" : "粗细(px)";
     out property <string> aot-round-corners: en ? "Rounded corners" : "启用圆角";
@@ -116,7 +120,6 @@ export global I18n {
 
     // Tray Flyout
     out property <string> flyout-more: en ? "More" : "更多";
-    out property <string> flyout-all-apps: en ? "All apps" : "所有应用";
     out property <string> flyout-back: en ? "Back" : "返回";
 
     // Color Editor

@@ -5,12 +5,14 @@ use crate::config::AppConfig;
 pub enum ModuleId {
     AlwaysOnTop,
     ColorPicker,
+    ScreenRuler,
 }
 
 impl ModuleId {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::AlwaysOnTop => "always_on_top",
+            Self::ScreenRuler => "screen_ruler",
             Self::ColorPicker => "color_picker",
         }
     }
@@ -22,7 +24,7 @@ pub enum AppEvent {
     HotkeyTriggered(ModuleId),
     /// Show or focus main settings dashboard window.
     ShowMainWindow,
-    /// Navigate main window to a specific page (0=Dashboard, 1=General, 2=AlwaysOnTop, 3=ColorPicker).
+    /// Navigate main window to a specific page (0=Dashboard, 1=General, 2=AlwaysOnTop, 3=ColorPicker, 4=ScreenRuler).
     ShowMainWindowPage(i32),
     /// Toggle the tray quick-access flyout near the system tray.
     ToggleTrayFlyout,

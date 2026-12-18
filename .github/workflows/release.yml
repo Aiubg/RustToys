@@ -31,17 +31,17 @@ jobs:
 
       - name: Resolve release version metadata
         run: |
+          $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+          $numeric = ($metadata.packages | Where-Object name -eq 'rust-toys').version
+          if ($numeric -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid workspace version: $numeric" }
+          $tag = "v$numeric"
           if ($env:GITHUB_REF -like "refs/tags/v*") {
             $tag = $env:GITHUB_REF_NAME
-          } else {
-            $verLine = Select-String -Path "Cargo.toml" -Pattern '^\s*version\s*=\s*"([^"]+)"' | Select-Object -First 1
-            $tag = "v" + $verLine.Matches.Groups[1].Value
+            if (($tag -split '-', 2)[0] -ne "v$numeric" -or $tag -notmatch '^v[0-9.]+(-[a-zA-Z0-9.-]+)?$') {
+              throw "Tag $tag does not match Cargo version $numeric"
+            }
           }
           $raw = $tag.TrimStart('v')
-          $numeric = ($raw -split '-')[0]
-          if ($numeric -notmatch '^\d+\.\d+\.\d+$') {
-            $numeric = "0.1.0"
-          }
           $isPre = if ($raw -match '-') { "true" } else { "false" }
           "TAG_NAME=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "NUMERIC_VERSION=$numeric" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -52,13 +52,13 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Run Clippy linter
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: Run workspace unit tests
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
       - name: Build optimized Release binary
-        run: cargo build --release
+        run: cargo build --locked --release -p rust-toys --bin RustToys
 
       - name: Package Portable ZIP
         run: |
@@ -78,40 +78,16 @@ jobs:
           Compress-Archive -Path "$stageDir\*" -DestinationPath $zipPath -CompressionLevel Optimal
           Remove-Item -Recurse -Force $stageDir
 
-      - name: Install cargo-wix
-        run: cargo install cargo-wix --locked
-
-      - name: Ensure WiX Toolset v3 is installed
+      - name: Package bilingual MSI with WiX 3.14.1
         run: |
-          $wixBin = $null
-          if ($env:WIX -and (Test-Path (Join-Path $env:WIX "bin\candle.exe"))) {
-            $wixBin = Join-Path $env:WIX "bin"
-          } else {
-            $found = Get-ChildItem "C:\Program Files (x86)\WiX Toolset v3.*\bin\candle.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($found) { $wixBin = $found.DirectoryName }
+          $archive = Join-Path $env:RUNNER_TEMP 'wix314.zip'
+          $tools = Join-Path $env:RUNNER_TEMP 'wix314'
+          Invoke-WebRequest 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip' -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne '6AC824E1642D6F7277D0ED7EA09411A508F6116BA6FAE0AA5F2C7DAA2FF43D31') {
+            throw 'WiX binaries checksum mismatch'
           }
-          if (-not $wixBin) {
-            choco install wixtoolset -y --no-progress
-            $found = Get-ChildItem "C:\Program Files (x86)\WiX Toolset v3.*\bin\candle.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-            if (-not $found) { throw "WiX Toolset v3 candle.exe not found after installation" }
-            $wixBin = $found.DirectoryName
-          }
-          $wixRoot = Split-Path -Parent $wixBin
-          "WIX=$wixRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          $wixBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-          Write-Host "Using WiX Toolset at $wixBin"
-
-      - name: Package MSI installer (cargo-wix)
-        run: |
-          $msiPath = "dist\RustToys-$env:TAG_NAME-x64.msi"
-          cargo wix `
-            -p rust-toys `
-            --no-build `
-            --nocapture `
-            --target-bin-dir "target\release" `
-            --install-version "$env:NUMERIC_VERSION" `
-            --include "wix\main.wxs" `
-            --output "$msiPath"
+          Expand-Archive $archive $tools
+          ./installer/build-msi.ps1 -WixBin $tools -Version $env:NUMERIC_VERSION -Output "dist/RustToys-$env:TAG_NAME-x64.msi"
 
       - name: Ensure Inno Setup 6 is installed
         run: |
@@ -135,6 +111,22 @@ jobs:
             "/DMyAppVersion=$env:NUMERIC_VERSION" `
             "/DMyOutputBaseFilename=RustToys-$env:TAG_NAME-x64-setup" `
             "installer\rusttoys.iss"
+
+      - name: Check Windows icons and application version
+        run: |
+          Add-Type -TypeDefinition @'
+          using System.Runtime.InteropServices;
+          public static class ReleaseIcons {
+              [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+              public static extern uint ExtractIconEx(string file, int index, System.IntPtr large, System.IntPtr small, uint count);
+          }
+          '@
+          $app = Get-Item "target/release/RustToys.exe"
+          if ($app.VersionInfo.ProductVersion -ne $env:NUMERIC_VERSION) { throw 'Unexpected EXE version' }
+          foreach ($file in $app.FullName, "dist/RustToys-$env:TAG_NAME-x64-setup.exe") {
+            $count = [ReleaseIcons]::ExtractIconEx((Resolve-Path $file).Path, -1, [IntPtr]::Zero, [IntPtr]::Zero, 0)
+            if ($count -eq 0 -or $count -eq [uint32]::MaxValue) { throw "Missing icon: $file" }
+          }
 
       - name: Generate SHA256SUMS.txt
         run: |
@@ -170,6 +162,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          fail_on_unmatched_files: true
           generate_release_notes: true
           prerelease: ${{ env.IS_PRERELEASE == 'true' }}
           files: |

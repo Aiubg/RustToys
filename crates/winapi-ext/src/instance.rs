@@ -27,14 +27,16 @@ unsafe impl Sync for SingleInstanceGuard {}
 
 impl SingleInstanceGuard {
     /// Acquire single-instance lock. Returns `None` if another instance is already running
-    /// (and signals the existing instance to show its main window).
-    pub fn acquire() -> Option<Self> {
+    /// Only explicit or non-minimized launches should wake the existing window.
+    pub fn acquire(wake_existing: bool) -> Option<Self> {
         unsafe {
             let mutex_w = to_wide(MUTEX_NAME);
             let mutex = CreateMutexW(None, true, PCWSTR(mutex_w.as_ptr())).ok()?;
             if GetLastError() == ERROR_ALREADY_EXISTS {
                 let _ = CloseHandle(mutex);
-                Self::signal_existing();
+                if wake_existing {
+                    Self::signal_existing();
+                }
                 return None;
             }
             let event_w = to_wide(WAKE_EVENT_NAME);

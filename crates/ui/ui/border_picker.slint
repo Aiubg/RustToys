@@ -1,0 +1,135 @@
+import { ComboBox, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { I18n } from "i18n.slint";
+
+component ColorField inherits Rectangle {
+    in property <string> value;
+    in property <string> label;
+    callback edit(string);
+    height: 32px;
+    background: Theme.bg-input;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Theme.border-card;
+    Rectangle {
+        x: 2px; width: parent.width - 4px;
+        height: input.has-focus ? 2px : 1px;
+        y: parent.height - self.height;
+        background: input.has-focus ? Theme.accent : Theme.border-input-bottom;
+    }
+    changed value => { if (!input.has-focus) { input.text = root.value; } }
+    input := TextInput {
+        x: 10px; width: parent.width - 20px; height: parent.height;
+        accessible-label: root.label;
+        color: Theme.text-primary;
+        text: root.value;
+        single-line: true;
+        vertical-alignment: center;
+        changed has-focus => { if (!self.has-focus) { self.text = root.value; } }
+        edited => { root.edit(self.text); }
+        accepted => { self.text = root.value; }
+    }
+}
+
+export component BorderPicker inherits Window {
+    no-frame: true;
+    in property <length> available-width: 344px;
+    in property <length> available-height: 530px;
+    out property <length> popup-width: min(344px, available-width);
+    out property <length> popup-height: min(530px, available-height);
+    width: popup-width;
+    height: popup-height;
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
+    background: Theme.bg-flyout;
+    in property <float> hue;
+    in property <float> saturation;
+    in property <float> brightness;
+    in property <color> preview;
+    in property <color> brightest;
+    in property <string> hex;
+    callback pick(float, float, float);
+    callback edit(int, string, bool);
+    callback finish(bool);
+
+    private property <bool> hsv: mode.current-index == 1;
+    private property <[string]> labels: root.hsv
+        ? (I18n.en ? ["Hue (°)", "Saturation (%)", "Value (%)"] : ["色相 (°)", "饱和度 (%)", "明度 (%)"])
+        : (I18n.en ? ["Red", "Green", "Blue"] : ["红色", "绿色", "蓝色"]);
+    private property <[int]> channels: root.hsv
+        ? [round(root.hue), round(root.saturation), round(root.brightness)]
+        : [root.preview.red, root.preview.green, root.preview.blue];
+    ScrollView {
+        content-width: 328px;
+        content-height: 530px;
+        spectrum := Rectangle {
+            x: 16px; y: 20px; width: 256px; height: 256px;
+            border-radius: 4px;
+            background: @linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+            Rectangle {
+                border-radius: 4px;
+                background: @linear-gradient(180deg, #ffffff00, #fff);
+                border-width: 1px; border-color: #0000000c;
+            }
+            Rectangle {
+                width: 16px; height: 16px; border-radius: 8px;
+                x: clamp(root.hue / 360 * parent.width - 8px, 0px, parent.width - self.width);
+                y: clamp((1 - root.saturation / 100) * parent.height - 8px, 0px, parent.height - self.height);
+                border-width: 2px;
+                border-color: root.saturation < 45 || (root.hue > 40 && root.hue < 190) ? #222 : #fff;
+            }
+            TouchArea {
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.down || (ev.kind == PointerEventKind.move && self.pressed)) {
+                        root.pick(360 * clamp(self.mouse-x / self.width, 0, 1),
+                            100 * clamp(1 - self.mouse-y / self.height, 0, 1), root.brightness);
+                    }
+                }
+            }
+        }
+        Rectangle {
+            x: 284px; y: spectrum.y; width: 44px; height: spectrum.height;
+            background: root.preview;
+            border-width: 1px; border-color: #00000012; border-radius: 4px;
+        }
+        Rectangle {
+            x: 16px; y: 296px; width: 312px; height: 24px;
+            Rectangle {
+                y: 6px; height: 12px; border-radius: 6px;
+                background: @linear-gradient(90deg, #000, root.brightest);
+            }
+            Rectangle {
+                x: (parent.width - self.width) * root.brightness / 100;
+                y: 3px; width: 18px; height: 18px; border-radius: 9px;
+                background: #222; border-width: 3px; border-color: #fff;
+            }
+            TouchArea {
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.down || (ev.kind == PointerEventKind.move && self.pressed)) {
+                        root.pick(root.hue, root.saturation, 100 * clamp((self.mouse-x - 9px) / (self.width - 18px), 0, 1));
+                    }
+                }
+            }
+        }
+        mode := ComboBox {
+            x: 16px; y: 332px; width: 120px; height: 32px;
+            model: ["RGB", "HSV"];
+        }
+        ColorField {
+            x: 196px; y: 332px; width: 132px;
+            label: "HEX"; value: root.hex;
+            edit(s) => { root.edit(-1, s, false); }
+        }
+        for label[i] in root.labels: Rectangle {
+            x: 16px; y: 376px + i * 45px; width: 312px; height: 32px;
+            ColorField {
+                x: 0px; width: 120px; value: root.channels[i]; label: label;
+                edit(s) => { root.edit(i, s, root.hsv); }
+            }
+            Text {
+                x: 128px; text: label; color: Theme.text-primary;
+                vertical-alignment: center; height: 32px;
+            }
+        }
+    }
+}

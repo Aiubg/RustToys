@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { I18n } from "i18n.slint";
-import { IconChevronRight, IconChevronLeft, IconSort, IconSettings } from "icons.slint";
-import { FluentToggle, FlyoutSurface } from "components.slint";
+import { IconChevronRight, IconChevronLeft, IconSettings } from "icons.slint";
+import { UtilitiesList, SortButton, FlyoutSurface } from "components.slint";
 
 component FlyoutTile inherits Rectangle {
     in property <image> icon;
@@ -42,79 +42,35 @@ component FlyoutTile inherits Rectangle {
     }
 }
 
-component FlyoutAppRow inherits Rectangle {
-    in property <image> icon;
-    in property <string> label;
-    in-out property <bool> checked: false;
-    callback toggled(bool);
-    callback clicked();
-
-    height: 44px;
-    border-radius: 6px;
-    background: row-ta.has-hover ? Theme.bg-nav-hover : transparent;
-
-    row-ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        alignment: space-between;
-
-        HorizontalLayout {
-            spacing: 14px;
-            Image {
-                source: root.icon;
-                width: 20px;
-                height: 20px;
-                y: (parent.height - self.height) / 2;
-                image-fit: contain;
-            }
-            Text {
-                text: root.label;
-                color: Theme.text-primary;
-                font-size: 14px;
-                font-weight: 400;
-                vertical-alignment: center;
-            }
-        }
-
-        FluentToggle {
-            y: (parent.height - self.height) / 2;
-            checked <=> root.checked;
-            toggled(v) => { root.toggled(v); }
-        }
-    }
-}
-
 component TrayPanel inherits FlyoutSurface {
     offset: 18px;
     border-width: 0px;
     border-radius: 0px;
-    background: Theme.transparency ? Theme.content-layer : Theme.bg-flyout;
+    background: Theme.bg-flyout;
     VerticalLayout { @children }
 }
 
 /// Exact Screenshot 1 tray flyout proportions (388x468) with single Settings gear at bottom-right
 export component TrayFlyoutWindow inherits Window {
     title: "RustToys";
-    default-font-family: "Microsoft YaHei UI";
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
     no-frame: true;
     always-on-top: true;
     width: 388px;
     height: 468px;
-    background: Theme.transparency ? Theme.backdrop : Theme.bg-flyout;
+    background: Theme.bg-flyout;
 
-    in-out property <int> view-mode: 0; // 0=快速访问, 1=所有应用
-    in-out property <bool> sort-reversed: false;
+    in-out property <int> view-mode: 0; // 0=快速访问, 1=实用程序
+    in-out property <bool> sort-by-status: false;
+    callback sort-changed(bool);
     in-out property <bool> aot-enabled: true;
     in-out property <bool> cp-enabled: true;
 
     callback launch-color-picker();
-    callback open-aot-settings();
-    callback open-cp-settings();
+    in-out property <bool> ruler-enabled;
+    callback launch-ruler();
+    callback ruler-toggled(bool);
     callback open-general-settings();
     callback aot-toggled(bool);
     callback cp-toggled(bool);
@@ -123,7 +79,7 @@ export component TrayFlyoutWindow inherits Window {
         width: parent.width;
         height: parent.height;
 
-        // Animated page stage with Win11 cover-slide transition between 快速访问 and 所有应用
+        // Animated page stage with Win11 cover-slide transition between 快速访问 and 实用程序
         stage := Rectangle {
             vertical-stretch: 1;
             clip: true;
@@ -151,8 +107,8 @@ export component TrayFlyoutWindow inherits Window {
                         Text {
                             text: I18n.home-quick-access;
                             color: Theme.text-primary;
-                            font-size: 15.5px;
-                            font-weight: 400;
+                            font-size: 16px;
+                            font-weight: Theme.heading-weight;
                             vertical-alignment: center;
                         }
 
@@ -170,7 +126,7 @@ export component TrayFlyoutWindow inherits Window {
                                 Text {
                                     text: I18n.flyout-more;
                                     color: Theme.text-primary;
-                                    font-size: 12.5px;
+                                    font-size: Theme.caption;
                                     vertical-alignment: center;
                                 }
                                 IconChevronRight {
@@ -189,21 +145,21 @@ export component TrayFlyoutWindow inherits Window {
                         spacing: 8px;
                         alignment: start;
 
-                        FlyoutTile {
+                        if root.cp-enabled: FlyoutTile {
                             icon: @image-url("../assets/icons/color_picker.png");
                             label: I18n.mod-cp;
-                            opacity: root.cp-enabled ? 1.0 : 0.45;
-                            clicked => {
-                                if (root.cp-enabled) {
-                                    root.launch-color-picker();
-                                }
-                            }
+                            clicked => { root.launch-color-picker(); }
+                        }
+                        if root.ruler-enabled: FlyoutTile {
+                            icon: @image-url("../assets/icons/screen_ruler.png");
+                            label: I18n.mod-ruler;
+                            clicked => { root.launch-ruler(); }
                         }
                     }
                 }
             }
 
-            // COVER PAGE (VIEW 1): 所有应用 — slides in from right to cover 快速访问
+            // COVER PAGE (VIEW 1): 实用程序 — slides in from right to cover 快速访问
             all-apps-page := Rectangle {
                 x: root.view-mode == 1 ? 0px : parent.width;
                 y: 0px;
@@ -233,10 +189,10 @@ export component TrayFlyoutWindow inherits Window {
                         alignment: space-between;
 
                         Text {
-                            text: I18n.flyout-all-apps;
+                            text: I18n.home-utilities;
                             color: Theme.text-primary;
-                            font-size: 15.5px;
-                            font-weight: 400;
+                            font-size: 16px;
+                            font-weight: Theme.heading-weight;
                             vertical-alignment: center;
                         }
 
@@ -244,19 +200,9 @@ export component TrayFlyoutWindow inherits Window {
                             spacing: 8px;
                             alignment: end;
 
-                            Rectangle {
-                                width: 28px;
-                                height: 28px;
-                                border-radius: 4px;
-                                background: sort-ta.has-hover ? Theme.bg-nav-hover : transparent;
-                                IconSort {
-                                    x: (parent.width - self.width) / 2;
-                                    y: (parent.height - self.height) / 2;
-                                }
-                                sort-ta := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.sort-reversed = !root.sort-reversed; }
-                                }
+                            SortButton {
+                                by-status: root.sort-by-status;
+                                choose(v) => { root.sort-changed(v); }
                             }
 
                             Rectangle {
@@ -276,7 +222,7 @@ export component TrayFlyoutWindow inherits Window {
                                     Text {
                                         text: I18n.flyout-back;
                                         color: Theme.text-primary;
-                                        font-size: 12.5px;
+                                        font-size: Theme.caption;
                                         vertical-alignment: center;
                                     }
                                 }
@@ -293,26 +239,16 @@ export component TrayFlyoutWindow inherits Window {
                         spacing: 2px;
                         alignment: start;
 
-                        if !root.sort-reversed: FlyoutAppRow {
-                            icon: @image-url("../assets/icons/always_on_top.png");
-                            label: I18n.mod-aot;
-                            checked <=> root.aot-enabled;
-                            toggled(v) => { root.aot-toggled(v); }
-                            clicked => { root.open-aot-settings(); }
-                        }
-                        FlyoutAppRow {
-                            icon: @image-url("../assets/icons/color_picker.png");
-                            label: I18n.mod-cp;
-                            checked <=> root.cp-enabled;
-                            toggled(v) => { root.cp-toggled(v); }
-                            clicked => { root.open-cp-settings(); }
-                        }
-                        if root.sort-reversed: FlyoutAppRow {
-                            icon: @image-url("../assets/icons/always_on_top.png");
-                            label: I18n.mod-aot;
-                            checked <=> root.aot-enabled;
-                            toggled(v) => { root.aot-toggled(v); }
-                            clicked => { root.open-aot-settings(); }
+                        UtilitiesList {
+                            by-status: root.sort-by-status;
+                            aot-enabled <=> root.aot-enabled;
+                            cp-enabled <=> root.cp-enabled;
+                            ruler-enabled <=> root.ruler-enabled;
+                            toggled(page, v) => {
+                                if (page == 2) { root.aot-toggled(v); }
+                                if (page == 3) { root.cp-toggled(v); }
+                                if (page == 4) { root.ruler-toggled(v); }
+                            }
                         }
                     }
                 }

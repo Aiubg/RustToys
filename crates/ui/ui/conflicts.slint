@@ -13,7 +13,8 @@ import { ConflictGroupItem } from "types.slint";
 export component ConflictsWindow inherits Window {
     title: I18n.conflicts-window-title;
     icon: @image-url("../assets/icons/powertoys.png");
-    default-font-family: "Microsoft YaHei UI";
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
     no-frame: true;
     preferred-width: 780px;
     preferred-height: 540px;
@@ -83,9 +84,7 @@ export component ConflictsWindow inherits Window {
                     alignment: start;
 
                     Image {
-                        source: Theme.dark
-                            ? @image-url("../assets/icons/powertoys_dark.png")
-                            : @image-url("../assets/icons/powertoys.png");
+                        source: @image-url("../assets/icons/powertoys.png");
                         width: 16px;
                         height: 16px;
                         y: (parent.height - self.height) / 2;
@@ -95,7 +94,7 @@ export component ConflictsWindow inherits Window {
                     Text {
                         text: I18n.conflicts-window-title;
                         color: Theme.text-primary;
-                        font-size: 12.5px;
+                        font-size: Theme.caption;
                         font-weight: 400;
                         vertical-alignment: center;
                     }
@@ -130,7 +129,7 @@ export component ConflictsWindow inherits Window {
                 Text {
                     text: I18n.conflicts-desc;
                     color: Theme.text-secondary;
-                    font-size: 13.5px;
+                    font-size: Theme.body;
                     font-weight: 400;
                     wrap: word-wrap;
                 }
@@ -155,14 +154,14 @@ export component ConflictsWindow inherits Window {
                         text: I18n.conflicts-empty-title;
                         color: Theme.text-primary;
                         font-size: 16px;
-                        font-weight: 400;
+                        font-weight: Theme.heading-weight;
                         horizontal-alignment: center;
                     }
 
                     Text {
                         text: I18n.conflicts-empty-desc;
                         color: Theme.text-secondary;
-                        font-size: 13.5px;
+                        font-size: Theme.body;
                         font-weight: 400;
                         horizontal-alignment: center;
                     }
@@ -221,7 +220,7 @@ export component ConflictsWindow inherits Window {
                                         Text {
                                             text: I18n.conflict-label;
                                             color: Theme.text-primary;
-                                            font-size: 14.5px;
+                                            font-size: Theme.body;
                                             font-weight: 400;
                                             vertical-alignment: center;
                                         }
@@ -266,7 +265,7 @@ export component ConflictsWindow inherits Window {
                                             Image {
                                                 source: entry.module-idx == 0
                                                     ? @image-url("../assets/icons/always_on_top.png")
-                                                    : @image-url("../assets/icons/color_picker.png");
+                                                    : entry.module-idx == 2 ? @image-url("../assets/icons/screen_ruler.png") : @image-url("../assets/icons/color_picker.png");
                                                 width: 24px;
                                                 height: 24px;
                                                 y: (parent.height - self.height) / 2;
@@ -279,13 +278,13 @@ export component ConflictsWindow inherits Window {
                                                 Text {
                                                     text: entry.shortcut-name;
                                                     color: Theme.text-primary;
-                                                    font-size: 14.5px;
+                                                    font-size: Theme.body;
                                                     font-weight: 400;
                                                 }
                                                 Text {
                                                     text: entry.module-name;
                                                     color: Theme.text-secondary;
-                                                    font-size: 12.5px;
+                                                    font-size: Theme.caption;
                                                     font-weight: 400;
                                                 }
                                             }
@@ -376,13 +375,13 @@ export component ConflictsWindow inherits Window {
                                                 Text {
                                                     text: I18n.sys-shortcut-title;
                                                     color: Theme.text-secondary;
-                                                    font-size: 14.5px;
+                                                    font-size: Theme.body;
                                                     font-weight: 400;
                                                 }
                                                 Text {
                                                     text: I18n.sys-shortcut-desc;
                                                     color: Theme.text-tertiary;
-                                                    font-size: 12.5px;
+                                                    font-size: Theme.caption;
                                                     font-weight: 400;
                                                 }
                                             }
@@ -400,7 +399,7 @@ export component ConflictsWindow inherits Window {
                                                 Text {
                                                     text: I18n.view-win-shortcuts;
                                                     color: docs-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
-                                                    font-size: 13.5px;
+                                                    font-size: Theme.body;
                                                     font-weight: 400;
                                                     vertical-alignment: center;
                                                 }

@@ -1,130 +1,80 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- RustToys Windows Installer (MSI) definition for cargo-wix and WiX Toolset v3. -->
-<?if $(sys.BUILDARCH) = x64 or $(sys.BUILDARCH) = arm64 ?>
-    <?define PlatformProgramFilesFolder = "ProgramFiles64Folder" ?>
-    <?define PlatformSystemFolder = "System64Folder" ?>
-    <?define Win64 = "yes" ?>
-<?else ?>
-    <?define PlatformProgramFilesFolder = "ProgramFilesFolder" ?>
-    <?define PlatformSystemFolder = "SystemFolder" ?>
-    <?define Win64 = "no" ?>
-<?endif ?>
-
+<?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-    <Product
-        Id="*"
-        Name="RustToys"
-        UpgradeCode="CEE59AAC-ADD5-4856-AC2F-66E462B3969A"
-        Manufacturer="RustToys Contributors"
-        Language="1033"
-        Codepage="1252"
-        Version="$(var.Version)">
+  <Product Id="$(var.ProductCode)" Name="RustToys" Version="$(var.Version)"
+           UpgradeCode="CEE59AAC-ADD5-4856-AC2F-66E462B3969A"
+           Manufacturer="RustToys Contributors" Language="!(loc.LCID)" Codepage="936">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+             Languages="!(loc.LCID)" SummaryCodepage="936" />
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="!(loc.NewerVersion)" />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="RustToys.ico" SourceFile="crates\ui\assets\app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="RustToys.ico" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/Aiubg/RustToys" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Aiubg/RustToys" />
+    <Property Id="DESKTOPSHORTCUT" Secure="yes" />
+    <Property Id="STARTMENUSHORTCUT" Secure="yes" />
 
-        <Package
-            Id="*"
-            Keywords="Installer;RustToys;Windows;Utilities"
-            Description="High-performance Windows 11 desktop utility suite built with Rust and Slint"
-            Manufacturer="RustToys Contributors"
-            InstallerVersion="450"
-            Languages="1033"
-            Compressed="yes"
-            InstallScope="perMachine"
-            SummaryCodepage="1252" />
-
-        <MajorUpgrade
-            Schedule="afterInstallInitialize"
-            DowngradeErrorMessage="A newer version of [ProductName] is already installed. Setup will now exit." />
-
-        <Media Id="1" Cabinet="rusttoys.cab" EmbedCab="yes" DiskPrompt="CD-ROM #1" />
-        <Property Id="DiskPrompt" Value="RustToys Installation" />
-
-        <!-- Application icon displayed in Start Menu and Apps & Features -->
-        <Icon Id="ProductICO.ico" SourceFile="crates\ui\assets\app.ico" />
-        <Property Id="ARPPRODUCTICON" Value="ProductICO.ico" />
-        <Property Id="ARPHELPLINK" Value="https://github.com/Aiubg/RustToys" />
-        <Property Id="ARPURLINFOABOUT" Value="https://github.com/Aiubg/RustToys" />
-        <Property Id="ARPNOREPAIR" Value="yes" Secure="yes" />
-
-        <Directory Id="TARGETDIR" Name="SourceDir">
-            <Directory Id="$(var.PlatformProgramFilesFolder)" Name="PFiles">
-                <Directory Id="APPLICATIONFOLDER" Name="RustToys">
-                    <Component
-                        Id="RustToysBinary"
-                        Guid="D9771156-E9CA-450E-B5B4-11459DB4BC13"
-                        Win64="$(var.Win64)">
-                        <File
-                            Id="RustToysExe"
-                            Name="RustToys.exe"
-                            DiskId="1"
-                            Source="$(var.CargoTargetBinDir)\RustToys.exe"
-                            KeyPath="yes" />
-                    </Component>
-
-                    <Component
-                        Id="LicenseFile"
-                        Guid="CCF68150-F1D5-4F7F-8643-6C1ED3BC4491"
-                        Win64="$(var.Win64)">
-                        <File
-                            Id="LicenseTxt"
-                            Name="LICENSE.txt"
-                            DiskId="1"
-                            Source="LICENSE"
-                            KeyPath="yes" />
-                    </Component>
-                </Directory>
-            </Directory>
-
-            <!-- Start Menu Folder with Launch and Uninstall shortcuts -->
-            <Directory Id="ProgramMenuFolder">
-                <Directory Id="ApplicationProgramsFolder" Name="RustToys">
-                    <Component
-                        Id="StartMenuShortcuts"
-                        Guid="CC74E7A9-D833-4169-8B0C-D50C44643248">
-                        <Shortcut
-                            Id="ApplicationStartMenuShortcut"
-                            Name="RustToys"
-                            Description="Launch RustToys Windows 11 Utility Suite"
-                            Target="[APPLICATIONFOLDER]RustToys.exe"
-                            WorkingDirectory="APPLICATIONFOLDER"
-                            Icon="ProductICO.ico" />
-                        <Shortcut
-                            Id="UninstallProductShortcut"
-                            Name="Uninstall RustToys"
-                            Description="Uninstall RustToys"
-                            Target="[$(var.PlatformSystemFolder)]msiexec.exe"
-                            Arguments="/x [ProductCode]" />
-                        <RemoveFolder
-                            Id="RemoveApplicationProgramsFolder"
-                            Directory="ApplicationProgramsFolder"
-                            On="uninstall" />
-                        <RegistryValue
-                            Root="HKCU"
-                            Key="Software\RustToys"
-                            Name="Installed"
-                            Type="integer"
-                            Value="1"
-                            KeyPath="yes" />
-                    </Component>
-                </Directory>
-            </Directory>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="APPLICATIONFOLDER" Name="RustToys">
+          <Component Id="RustToysBinary" Guid="D9771156-E9CA-450E-B5B4-11459DB4BC13" Win64="yes">
+            <File Id="RustToysExe" Source="$(var.Executable)" KeyPath="yes" />
+          </Component>
+          <Component Id="LicenseFile" Guid="CCF68150-F1D5-4F7F-8643-6C1ED3BC4491" Win64="yes">
+            <File Id="LicenseTxt" Source="LICENSE" Name="LICENSE.txt" KeyPath="yes" />
+          </Component>
         </Directory>
-
-        <Feature
-            Id="MainApplication"
-            Title="RustToys"
-            Description="Install RustToys executable and Start Menu shortcuts."
-            Level="1"
-            ConfigurableDirectory="APPLICATIONFOLDER"
-            AllowAdvertise="no"
-            Display="expand"
-            Absent="disallow">
-            <ComponentRef Id="RustToysBinary" />
-            <ComponentRef Id="LicenseFile" />
-            <ComponentRef Id="StartMenuShortcuts" />
-        </Feature>
-
-        <Property Id="WIXUI_INSTALLDIR" Value="APPLICATIONFOLDER" />
-        <WixVariable Id="WixUILicenseRtf" Value="wix\License.rtf" />
-        <UIRef Id="WixUI_InstallDir" />
-    </Product>
+      </Directory>
+      <Directory Id="DesktopFolder">
+        <Component Id="DesktopLink" Guid="30BCD16F-8C69-4531-A898-748877D499E0">
+          <Condition>DESKTOPSHORTCUT = "1"</Condition>
+          <Shortcut Id="DesktopShortcut" Name="RustToys" Target="[APPLICATIONFOLDER]RustToys.exe"
+                    WorkingDirectory="APPLICATIONFOLDER" Icon="RustToys.ico" />
+          <RegistryValue Root="HKCU" Key="Software\RustToys\Installer" Name="Desktop"
+                         Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="StartMenuLink" Guid="644C0048-6E8D-4622-9271-694B8B1608D3">
+          <Condition>STARTMENUSHORTCUT = "1"</Condition>
+          <Shortcut Id="StartMenuShortcut" Name="RustToys" Target="[APPLICATIONFOLDER]RustToys.exe"
+                    WorkingDirectory="APPLICATIONFOLDER" Icon="RustToys.ico" />
+          <RegistryValue Root="HKCU" Key="Software\RustToys\Installer" Name="StartMenu"
+                         Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </Directory>
+    <Feature Id="MainApplication" Title="RustToys" Level="1" AllowAdvertise="no" Absent="disallow">
+      <ComponentRef Id="RustToysBinary" />
+      <ComponentRef Id="LicenseFile" />
+      <ComponentRef Id="DesktopLink" />
+      <ComponentRef Id="StartMenuLink" />
+    </Feature>
+    <Property Id="WIXUI_INSTALLDIR" Value="APPLICATIONFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.License)" />
+    <UIRef Id="WixUI_InstallDir" />
+    <UI>
+      <Dialog Id="ShortcutDlg" Width="370" Height="270" Title="!(loc.Title)">
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="yes" Text="WixUI_Bmp_Banner" />
+        <Control Id="Heading" Type="Text" X="15" Y="14" Width="300" Height="18" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}!(loc.Heading)" />
+        <Control Id="TopLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Desktop" Type="CheckBox" X="22" Y="72" Width="320" Height="18" Property="DESKTOPSHORTCUT" CheckBoxValue="1" Text="!(loc.Desktop)" />
+        <Control Id="StartMenu" Type="CheckBox" X="22" Y="98" Width="320" Height="18" Property="STARTMENUSHORTCUT" CheckBoxValue="1" Text="!(loc.StartMenu)" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="InstallDirDlg">1</Publish>
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+        </Control>
+      </Dialog>
+      <!-- Windows Installer uses the last matching NewDialog event. Preserve path validation. -->
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="ShortcutDlg" Order="10">NOT Installed AND (WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID="1")</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="ShortcutDlg" Order="10">NOT Installed</Publish>
+    </UI>
+  </Product>
 </Wix>

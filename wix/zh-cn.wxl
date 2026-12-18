@@ -1,0 +1,8 @@
+<WixLocalization Culture="zh-cn" Codepage="936" xmlns="http://schemas.microsoft.com/wix/2006/localization">
+  <String Id="LCID">2052</String>
+  <String Id="Title">RustToys 安装向导</String>
+  <String Id="Heading">选择快捷方式</String>
+  <String Id="Desktop">创建桌面快捷方式</String>
+  <String Id="StartMenu">将 RustToys 添加到开始菜单</String>
+  <String Id="NewerVersion">已安装更高版本的 RustToys。</String>
+</WixLocalization>

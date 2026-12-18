@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 
@@ -36,6 +36,21 @@ rusttoys-winapi = { path = "crates/winapi-ext" }
 rusttoys-always-on-top = { path = "crates/modules/always-on-top" }
 rusttoys-color-picker = { path = "crates/modules/color-picker" }
 rusttoys-ui = { path = "crates/ui" }
+
+# Resizing invalidates the software framebuffer. Optimize the hot rendering
+# path even when debugging RustToys, leaving application code debuggable.
+[profile.dev.package.i-slint-renderer-software]
+opt-level = 2
+
+[profile.dev.package.i-slint-backend-winit]
+opt-level = 2
+
+[profile.dev.package.i-slint-core]
+opt-level = 2
+
+# Screen Ruler converts full monitor frames from BGRA to RGBA.
+[profile.dev.package.rusttoys-winapi]
+opt-level = 2
 
 [profile.release]
 opt-level = 3

@@ -2,13 +2,13 @@ import { ScrollView, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { I18n } from "i18n.slint";
 import {
-    IconHome, IconSettings, IconSearch, IconChevronDown, IconChevronRight,
-    IconSort, IconCheckBadge, IconWarningBadge, IconKeyboard, IconPalette,
+    IconHome, IconSettings, IconSearch, IconChevronDown,
+    IconCheckBadge, IconWarningBadge, IconKeyboard, IconPalette,
     IconStartup, IconVolume, IconBorderFrame, IconBanCircle, IconEditPen,
     IconLanguage
 } from "icons.slint";
 import {
-    FlyoutSurface, FluentToggle, FluentCheckBox, FluentSlider, FluentComboBox,
+    ToolHeader, UtilitiesList, SortButton, FlyoutSurface, FluentToggle, FluentCheckBox, FluentSlider, FluentComboBox,
     KeycapRow, SectionTitle, CaptionButton, NavGroupHeader, NavChildItem,
     HotkeyRecorderModal
 } from "components.slint";
@@ -16,12 +16,14 @@ import {
     ColorFormatRow, HistorySwatch, ShadeItem, SearchHit,
     ConflictGroupItem, ConflictModuleEntry
 } from "types.slint";
+import { RulerSettings, RulerWindow, RulerMark } from "ruler.slint";
+import { BorderPicker } from "border_picker.slint";
 import { ColorEditorWindow } from "color_editor.slint";
 import { TrayFlyoutWindow } from "tray_flyout.slint";
 import { ConflictsWindow } from "conflicts.slint";
 
 export {
-    Theme, I18n, ColorEditorWindow, TrayFlyoutWindow, ConflictsWindow,
+    Theme, I18n, RulerWindow, RulerMark, BorderPicker, ColorEditorWindow, TrayFlyoutWindow, ConflictsWindow,
     ColorFormatRow, HistorySwatch, ShadeItem, SearchHit,
     ConflictGroupItem, ConflictModuleEntry
 }
@@ -36,13 +38,13 @@ component SettingLabel inherits VerticalLayout {
     Text {
         text: root.title;
         color: Theme.text-primary;
-        font-size: 14.5px;
+        font-size: Theme.body;
         wrap: word-wrap;
     }
     Text {
         text: root.description;
         color: Theme.text-secondary;
-        font-size: 12.5px;
+        font-size: Theme.caption;
         wrap: word-wrap;
     }
 }
@@ -61,7 +63,7 @@ component TopLevelNavItem inherits Rectangle {
     HorizontalLayout {
         padding-left: 12px;
         padding-right: 12px;
-        spacing: 14px;
+        spacing: 15px;
         alignment: start;
 
         @children
@@ -69,7 +71,7 @@ component TopLevelNavItem inherits Rectangle {
         Text {
             text: root.label;
             color: Theme.text-primary;
-            font-size: 14px;
+            font-size: Theme.body;
             font-weight: 400;
             vertical-alignment: center;
         }
@@ -122,75 +124,11 @@ component QuickAccessTile inherits Rectangle {
     }
 }
 
-component UtilityListRow inherits Rectangle {
-    in property <image> icon;
-    in property <string> label;
-    in-out property <bool> checked: false;
-    in property <bool> show-divider: true;
-    callback toggled(bool);
-    callback open-page();
-
-    height: 50px;
-    background: row-ta.has-hover ? Theme.bg-card-hover : transparent;
-
-    row-ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.open-page(); }
-    }
-
-    HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
-        spacing: 12px;
-        alignment: space-between;
-
-        HorizontalLayout {
-            spacing: 14px;
-            Image {
-                source: root.icon;
-                width: 20px;
-                height: 20px;
-                y: (parent.height - self.height) / 2;
-                image-fit: contain;
-            }
-            Text {
-                text: root.label;
-                color: Theme.text-primary;
-                font-size: 14px;
-                font-weight: 400;
-                vertical-alignment: center;
-            }
-        }
-
-        HorizontalLayout {
-            spacing: 12px;
-            alignment: end;
-
-            FluentToggle {
-                y: (parent.height - self.height) / 2;
-                checked <=> root.checked;
-                toggled(v) => { root.toggled(v); }
-            }
-
-            IconChevronRight {
-                y: (parent.height - self.height) / 2;
-            }
-        }
-    }
-
-    if root.show-divider: Rectangle {
-        x: 16px;
-        y: parent.height - 1px;
-        width: parent.width - 32px;
-        height: 1px;
-        background: Theme.border-subtle;
-    }
-}
-
 export component MainWindow inherits Window {
     title: I18n.app-settings-title;
     icon: @image-url("../assets/icons/powertoys.png");
-    default-font-family: "Microsoft YaHei UI";
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
     no-frame: true;
     preferred-width: 1120px;
     preferred-height: 700px;
@@ -204,10 +142,14 @@ export component MainWindow inherits Window {
 
     // Match the PowerToys NavigationView and compact title bar breakpoints.
     private property <bool> compact-nav: root.width < 1007px;
-    private property <bool> compact-title: root.width < 900px;
+    private property <bool> compact-title: root.width < 680px;
     private property <bool> drawer-open: false;
     changed compact-nav => { root.drawer-open = false; }
-    changed active-page => { root.drawer-open = false; }
+    changed active-page => {
+        root.drawer-open = false;
+        if (root.active-page == 2) { root.grp-window-open = true; }
+        if (root.active-page >= 3) { root.grp-system-open = true; }
+    }
     changed search-popup-open => { if (root.search-popup-open) { root.drawer-open = false; } }
 
     function toggle-drawer() {
@@ -223,14 +165,14 @@ export component MainWindow inherits Window {
         content-scroll.content-y = 0px;
     }
 
-    property <length> search-w: compact-title ? root.width - 260px : clamp(root.width * 0.38, 380px, 560px);
-    property <length> search-x: compact-title ? 80px : (root.width - root.search-w) / 2;
+    property <length> search-w: min(516px, root.width - (compact-title ? 260px : 436px));
+    property <length> search-x: compact-title ? 80px : max(218px, (root.width - root.search-w) / 2 + 24px);
 
     // Collapsible Sidebar Groups
-    in-out property <bool> grp-system-open: true;
-    in-out property <bool> grp-window-open: true;
+    in-out property <bool> grp-system-open: false;
+    in-out property <bool> grp-window-open: false;
 
-    // Inline Expanders (dropdowns use native PopupWindow; hotkeys use modal recording dialog)
+    // Inline expanders
     in-out property <bool> aot-border-expanded: true;
     in-out property <bool> aot-excluded-expanded: true;
 
@@ -247,10 +189,12 @@ export component MainWindow inherits Window {
 
     // State
     in-out property <int> conflict-count: 0;
-    in-out property <bool> utilities-sort-rev: false;
+    in-out property <bool> sort-by-status: false;
+    callback sort-changed(bool);
 
     // General Settings
     in-out property <bool> run-at-startup: false;
+    in property <string> app-version;
     in-out property <bool> start-minimized: false;
     in-out property <int> language-mode: 0;
     in-out property <int> theme-mode: 0;
@@ -261,7 +205,6 @@ export component MainWindow inherits Window {
     in-out property <bool> aot-show-border: true;
     in-out property <bool> aot-use-system-accent: true;
     in-out property <color> aot-border-color: #0078d4;
-    in-out property <string> aot-border-hex: "#0078D4";
     in-out property <int> aot-border-opacity: 100;
     in-out property <int> aot-border-thickness: 4;
     in-out property <bool> aot-round-corners: true;
@@ -287,7 +230,16 @@ export component MainWindow inherits Window {
     callback search-changed(string);
     callback general-changed();
     callback aot-changed();
-    callback aot-set-border-hex(string);
+    callback open-border-picker(length, length, bool);
+    in-out property <bool> ruler-enabled;
+    in-out property <[string]> ruler-keys;
+    in-out property <int> ruler-mode;
+    in-out property <bool> ruler-channel;
+    in-out property <int> ruler-units;
+    in-out property <bool> ruler-feet;
+    in-out property <color> ruler-color;
+    callback ruler-launch();
+    callback ruler-changed();
     callback cp-changed();
     callback cp-set-default-format-idx(int);
     callback cp-toggle-format(string, bool);
@@ -317,7 +269,6 @@ export component MainWindow inherits Window {
     Rectangle {
         width: parent.width;
         height: parent.height;
-        background: Theme.backdrop;
 
         VerticalLayout {
             spacing: 0px;
@@ -370,13 +321,13 @@ export component MainWindow inherits Window {
                     accessible-role: button;
                     accessible-label: I18n.en ? "Toggle navigation" : "展开或收起导航";
                     accessible-action-default => { root.toggle-drawer(); }
-                    for line in 3: Rectangle {
-                        x: 10px;
-                        y: 12px + line * 5px;
-                        width: 16px;
-                        height: 1.5px;
-                        border-radius: 0.75px;
-                        background: Theme.text-primary;
+                    Text {
+                        text: "\u{e700}";
+                        font-family: "Segoe Fluent Icons";
+                        font-size: 14px;
+                        color: Theme.text-primary;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
                     }
                     menu-button := TouchArea {
                         clicked => { root.toggle-drawer(); }
@@ -385,17 +336,15 @@ export component MainWindow inherits Window {
 
                 // Left App Icon + Title
                 HorizontalLayout {
-                    x: root.compact-nav ? 50px : 16px;
+                    x: root.compact-nav ? 56px : 16px;
                     y: 0px;
                     height: parent.height;
-                    width: 180px;
-                    spacing: 12px;
+                    width: 160px;
+                    spacing: 16px;
                     alignment: start;
 
                     Image {
-                        source: Theme.dark
-                            ? @image-url("../assets/icons/powertoys_dark.png")
-                            : @image-url("../assets/icons/powertoys.png");
+                        source: @image-url("../assets/icons/powertoys.png");
                         width: 16px;
                         height: 16px;
                         y: (parent.height - self.height) / 2;
@@ -404,8 +353,9 @@ export component MainWindow inherits Window {
 
                     if !root.compact-title: Text {
                         text: I18n.app-settings-title;
+                        font-family: "Segoe UI Variable Text";
                         color: Theme.text-primary;
-                        font-size: 12.5px;
+                        font-size: Theme.caption;
                         font-weight: 400;
                         vertical-alignment: center;
                     }
@@ -414,9 +364,9 @@ export component MainWindow inherits Window {
                 // Leave a draggable gap before the caption buttons.
                 Rectangle {
                     x: root.search-x;
-                    y: 7px;
+                    y: 8px;
                     width: root.search-w;
-                    height: 34px;
+                    height: 32px;
                     border-radius: 4px;
                     background: Theme.bg-input;
                     border-width: 1px;
@@ -433,9 +383,10 @@ export component MainWindow inherits Window {
                     }
 
                     Rectangle {
-                        y: parent.height - 1.5px;
-                        width: parent.width;
-                        height: 1.5px;
+                        y: parent.height - self.height;
+                        x: 3px;
+                        width: parent.width - 6px;
+                        height: search-input.has-focus ? 2px : 1px;
                         background: search-input.has-focus ? Theme.accent : Theme.border-input-bottom;
                     }
 
@@ -451,7 +402,7 @@ export component MainWindow inherits Window {
                             if root.search-query == "": Text {
                                 text: I18n.search-placeholder;
                                 color: Theme.text-secondary;
-                                font-size: 13.5px;
+                                font-size: Theme.body;
                                 font-weight: 400;
                                 horizontal-alignment: left;
                                 vertical-alignment: center;
@@ -464,7 +415,7 @@ export component MainWindow inherits Window {
                                 changed has-focus => { if (self.has-focus) { root.drawer-open = false; } }
                                 text <=> root.search-query;
                                 color: Theme.text-primary;
-                                font-size: 13.5px;
+                                font-size: Theme.body;
                                 single-line: true;
                                 vertical-alignment: center;
                                 width: parent.width;
@@ -543,18 +494,22 @@ export component MainWindow inherits Window {
 
                 sidebar := Rectangle {
                     z: 2;
-                    x: root.compact-nav && !root.drawer-open ? -self.width : 0px;
+                    // Only animate an explicit toggle, never the layout breakpoint.
+                    property <float> reveal: root.drawer-open ? 1 : 0;
+                    animate reveal { duration: root.compact-nav && Theme.motion ? 200ms : 0ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+                    visible: !root.compact-nav || reveal > 0;
+                    x: root.compact-nav ? (reveal - 1) * (self.width + 32px) : 0px;
                     y: 0px;
                     width: root.compact-nav ? 320px : 264px;
                     height: parent.height;
-                    background: root.compact-nav ? Theme.flyout-layer : transparent;
-                    animate x { duration: root.compact-nav && Theme.motion ? 200ms : 0ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+                    background: root.compact-nav ? Theme.bg-flyout : transparent;
 
-                    if root.compact-nav: Rectangle {
-                        x: parent.width - 1px;
-                        width: 1px;
-                        background: Theme.border-subtle;
-                    }
+                    border-radius: root.compact-nav ? 8px : 0px;
+                    border-width: root.compact-nav ? 1px : 0px;
+                    border-color: Theme.border-card;
+                    drop-shadow-blur: root.compact-nav ? 16px : 0px;
+                    drop-shadow-offset-y: 4px;
+                    drop-shadow-color: root.compact-nav ? (Theme.dark ? #00000066 : #00000024) : transparent;
 
                     // Clicking empty sidebar blurs search input
                     TouchArea {
@@ -565,9 +520,9 @@ export component MainWindow inherits Window {
                     }
 
                     VerticalLayout {
-                        padding-left: 6px;
-                        padding-right: 6px;
-                        padding-top: 2px;
+                        padding-left: 4px;
+                        padding-right: 4px;
+                        padding-top: 6px;
                         padding-bottom: 10px;
                         spacing: 2px;
 
@@ -586,11 +541,11 @@ export component MainWindow inherits Window {
                         }
 
                         Rectangle {
-                            height: 9px;
+                            height: 16px;
                             Rectangle {
-                                y: 4px;
-                                x: 6px;
-                                width: parent.width - 12px;
+                                y: 8px;
+                                x: -3px;
+                                width: parent.width + 6px;
                                 height: 1px;
                                 background: Theme.border-subtle;
                             }
@@ -615,6 +570,13 @@ export component MainWindow inherits Window {
                                     clicked => { root.navigate(3); }
                                 }
 
+                                if root.grp-system-open: NavChildItem {
+                                    icon: @image-url("../assets/icons/screen_ruler.png");
+                                    label: I18n.mod-ruler;
+                                    active: root.active-page == 4;
+                                    clicked => { root.navigate(4); }
+                                }
+
                                 window-nav := NavGroupHeader {
                                     icon: @image-url("../assets/icons/windowing_layouts.png");
                                     label: I18n.nav-window-layout;
@@ -630,34 +592,77 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    // The faster edge stretches the marker, then the trailing edge catches up.
-                    Rectangle {
+                    marker := Rectangle {
+                        property <bool> child: root.active-page == 2 ? root.grp-window-open
+                            : root.active-page >= 3 && root.grp-system-open;
+                        property <int> selection: root.active-page * 2 + (child ? 1 : 0);
+                        property <int> previous: -1;
+                        property <int> current: -1;
+                        property <length> old-y;
+                        property <duration> started;
+                        property <bool> moving;
                         property <length> target: root.active-page == 0 ? home-nav.y
                             : root.active-page == 1 ? general-nav.y
-                            : nav-scroll.y + nav-scroll.content-y + (root.active-page == 3
-                                ? system-nav.y + (root.grp-system-open ? system-nav.height + nav-scroll.row-gap : 0px)
-                                : window-nav.y + (root.grp-window-open ? window-nav.height + nav-scroll.row-gap : 0px));
-                        property <length> leading: target;
-                        property <length> trailing: target;
-                        animate leading { duration: Theme.motion ? 230ms : 0ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
-                        animate trailing { duration: Theme.motion ? 230ms : 0ms; easing: cubic-bezier(0.45, 0, 0.2, 1); }
-                        x: home-nav.x + 2px;
-                        y: min(leading, trailing) + (home-nav.height - 16px) / 2;
-                        width: 3px;
-                        height: 16px + abs(leading - trailing);
-                        border-radius: 1.5px;
-                        background: Theme.accent;
+                            : nav-scroll.y + nav-scroll.content-y + (root.active-page >= 3
+                                ? system-nav.y + (child ? (root.active-page - 2) * (system-nav.height + nav-scroll.row-gap) : 0px)
+                                : window-nav.y + (child ? window-nav.height + nav-scroll.row-gap : 0px));
+                        property <length> last-y;
+                        init => {
+                            current = selection;
+                            last-y = target;
+                        }
+                        changed target => {
+                            if (current != selection) {
+                                previous = current;
+                                old-y = last-y;
+                                current = selection;
+                                started = animation-tick();
+                                moving = Theme.motion;
+                            }
+                            last-y = target;
+                        }
+                        property <bool> cross: mod(previous, 2) != mod(current, 2);
+                        property <bool> folding: floor(previous / 2) == floor(current / 2);
+                        property <float> t: !moving || !Theme.motion ? 1
+                            : clamp((animation-tick() - started) / 320ms, 0, 1);
+                        changed t => { if (t >= 1) { moving = false; } }
+                        property <float> fast: 1 - (1 - t) * (1 - t) * (1 - t);
+                        property <float> slow: t * t * (3 - 2 * t);
+                        property <length> front: old-y + (target - old-y) * fast;
+                        property <length> back: old-y + (target - old-y) * slow;
+                        x: home-nav.x;
+                        y: (home-nav.height - 16px) / 2;
+                        width: 0px; height: 0px;
+
+                        // Same-level motion stretches one marker. Across levels each end stays in its own column.
+                        for outgoing in [false, true]: Rectangle {
+                            property <bool> nested: outgoing ? mod(marker.previous, 2) == 1 : marker.child;
+                            property <bool> horizontal: marker.cross && marker.folding && nested;
+                            property <float> amount: !marker.cross ? 1 : outgoing ? 1 - marker.slow : marker.fast;
+                            // A collapsed group removes its child rows immediately.
+                            property <bool> row-present: !nested || (floor(marker.previous / 2) == 2
+                                ? root.grp-window-open : root.grp-system-open);
+                            visible: !outgoing || (row-present && marker.cross && marker.t < 1);
+                            x: nested ? Theme.nav-child-indent : 0px;
+                            width: 3px * (horizontal ? amount : 1);
+                            height: !marker.cross ? 16px + abs(marker.front - marker.back)
+                                : 16px * (horizontal ? 1 : amount);
+                            y: !marker.cross ? min(marker.front, marker.back)
+                                : (outgoing ? marker.old-y : marker.target)
+                                + (!marker.folding && (outgoing == (marker.target > marker.old-y)) ? 16px - self.height : 0px);
+                            border-radius: min(self.width, self.height) / 2;
+                            background: Theme.accent;
+                        }
                     }
                 }
 
-                // RIGHT CONTENT AREA (Unified seamless Mica background + Sticky Fixed Page Title Header)
+                // RIGHT CONTENT AREA (Sticky page title)
                 content-canvas := Rectangle {
                     x: root.compact-nav ? 0px : sidebar.width;
                     y: 0px;
                     width: parent.width - self.x;
                     height: parent.height;
-                    property <length> page-width: min(self.width - (root.compact-nav ? 40px : 84px), 1020px);
-                    background: Theme.content-layer;
+                    property <length> page-width: min(self.width - (root.compact-nav ? 54px : 84px), 1020px);
                     clip: true;
 
                     VerticalLayout {
@@ -682,14 +687,14 @@ export component MainWindow inherits Window {
 
                                 Text {
                                     x: 0px;
-                                    y: 20px;
+                                    y: 4px;
                                     text: root.active-page == 0 ? I18n.nav-home
                                         : root.active-page == 1 ? I18n.nav-general
                                         : root.active-page == 2 ? I18n.mod-aot
-                                        : I18n.mod-cp;
+                                        : root.active-page == 4 ? I18n.mod-ruler : I18n.mod-cp;
                                     color: Theme.text-primary;
-                                    font-size: 28px;
-                                    font-weight: 400;
+                                    font-size: Theme.title;
+                                    font-weight: Theme.heading-weight;
                                 }
                             }
                         }
@@ -764,13 +769,13 @@ export component MainWindow inherits Window {
                                                     Text {
                                                         text: "RustToys";
                                                         color: Theme.text-primary;
-                                                        font-size: 14px;
+                                                        font-size: Theme.body;
                                                         font-weight: 500;
                                                     }
                                                     Text {
-                                                        text: "v0.102.0";
+                                                        text: root.app-version;
                                                         color: Theme.text-secondary;
-                                                        font-size: 12px;
+                                                        font-size: Theme.caption;
                                                     }
                                                 }
                                             }
@@ -798,7 +803,7 @@ export component MainWindow inherits Window {
                                                         Text {
                                                             text: I18n.home-conflicts-title;
                                                             color: Theme.text-primary;
-                                                            font-size: 13.5px;
+                                                            font-size: Theme.body;
                                                         }
                                                         Text {
                                                             text: root.conflict-count > 0
@@ -807,7 +812,7 @@ export component MainWindow inherits Window {
                                                                     : ("发现 " + root.conflict-count + " 个冲突"))
                                                                 : I18n.home-conflicts-none;
                                                             color: root.conflict-count > 0 ? Theme.warning : Theme.text-secondary;
-                                                            font-size: 12px;
+                                                            font-size: Theme.caption;
                                                         }
                                                     }
                                                 }
@@ -823,7 +828,7 @@ export component MainWindow inherits Window {
                                         cards := Rectangle {
                                             property <bool> stacked: self.width < 700px;
                                             property <length> gap: 16px;
-                                            height: stacked ? shortcuts.height + gap + utilities.height : shortcuts.height;
+                                            height: stacked ? shortcuts.height + gap + utilities.height : max(shortcuts.height, utilities.height);
 
                                             shortcuts := VerticalLayout {
                                                 x: 0px;
@@ -832,7 +837,7 @@ export component MainWindow inherits Window {
                                                 height: self.preferred-height;
                                                 spacing: 16px;
 
-                                                // Quick Access Card (only Color Picker, uniform fixed-size tiles, no Always on Top)
+                                                // Quick Access Card (launchable tools)
                                                 Rectangle {
                                                     background: Theme.bg-card;
                                                     border-radius: 8px;
@@ -846,22 +851,22 @@ export component MainWindow inherits Window {
                                                         Text {
                                                             text: I18n.home-quick-access;
                                                             color: Theme.text-primary;
-                                                            font-size: 15.5px;
-                                                            font-weight: 400;
+                                                            font-size: 16px;
+                                                            font-weight: Theme.heading-weight;
                                                         }
 
                                                         HorizontalLayout {
                                                             spacing: 8px;
                                                             alignment: start;
-                                                            QuickAccessTile {
+                                                            if root.cp-enabled: QuickAccessTile {
                                                                 icon: @image-url("../assets/icons/color_picker.png");
                                                                 label: I18n.mod-cp;
-                                                                opacity: root.cp-enabled ? 1.0 : 0.45;
-                                                                clicked => {
-                                                                    if (root.cp-enabled) {
-                                                                        root.cp-launch-picker();
-                                                                    }
-                                                                }
+                                                                clicked => { root.cp-launch-picker(); }
+                                                            }
+                                                            if root.ruler-enabled: QuickAccessTile {
+                                                                icon: @image-url("../assets/icons/screen_ruler.png");
+                                                                label: I18n.mod-ruler;
+                                                                clicked => { root.ruler-launch(); }
                                                             }
                                                         }
                                                     }
@@ -881,11 +886,17 @@ export component MainWindow inherits Window {
                                                         Text {
                                                             text: I18n.home-shortcuts;
                                                             color: Theme.text-primary;
-                                                            font-size: 15.5px;
-                                                            font-weight: 400;
+                                                            font-size: 16px;
+                                                            font-weight: Theme.heading-weight;
                                                         }
 
-                                                        HorizontalLayout {
+                                                        if !root.aot-enabled && !root.cp-enabled && !root.ruler-enabled: Text {
+                                                            text: I18n.en ? "Enable a utility to see its shortcut." : "启用实用程序后，这里会显示对应的快捷方式。";
+                                                            color: Theme.text-secondary;
+                                                            font-size: Theme.body;
+                                                            wrap: word-wrap;
+                                                        }
+                                                        if root.aot-enabled: HorizontalLayout {
                                                             min-height: 30px;
                                                             spacing: 12px;
 
@@ -902,7 +913,7 @@ export component MainWindow inherits Window {
                                                                     text: I18n.home-activate-aot;
                                                                     wrap: word-wrap;
                                                                     color: Theme.text-primary;
-                                                                    font-size: 14px;
+                                                                    font-size: Theme.body;
                                                                     font-weight: 400;
                                                                     vertical-alignment: center;
                                                                 }
@@ -920,9 +931,9 @@ export component MainWindow inherits Window {
                                                             }
                                                         }
 
-                                                        Rectangle { height: 1px; background: Theme.border-subtle; }
+                                                        if root.aot-enabled && root.cp-enabled: Rectangle { height: 1px; background: Theme.border-subtle; }
 
-                                                        HorizontalLayout {
+                                                        if root.cp-enabled: HorizontalLayout {
                                                             min-height: 30px;
                                                             spacing: 12px;
 
@@ -939,7 +950,7 @@ export component MainWindow inherits Window {
                                                                     text: I18n.home-activate-cp;
                                                                     wrap: word-wrap;
                                                                     color: Theme.text-primary;
-                                                                    font-size: 14px;
+                                                                    font-size: Theme.body;
                                                                     font-weight: 400;
                                                                     vertical-alignment: center;
                                                                 }
@@ -956,6 +967,42 @@ export component MainWindow inherits Window {
                                                                 }
                                                             }
                                                         }
+                                                        if root.ruler-enabled && (root.aot-enabled || root.cp-enabled): Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                                                        if root.ruler-enabled: HorizontalLayout {
+                                                            min-height: 30px;
+                                                            spacing: 12px;
+
+                                                            HorizontalLayout {
+                                                                spacing: 10px;
+                                                                Image {
+                                                                    source: @image-url("../assets/icons/screen_ruler.png");
+                                                                    width: 18px;
+                                                                    height: 18px;
+                                                                    y: (parent.height - self.height) / 2;
+                                                                    image-fit: contain;
+                                                                }
+                                                                Text {
+                                                                    text: I18n.en ? "Activate Screen Ruler" : "激活屏幕标尺";
+                                                                    wrap: word-wrap;
+                                                                    color: Theme.text-primary;
+                                                                    font-size: Theme.body;
+                                                                    font-weight: 400;
+                                                                    vertical-alignment: center;
+                                                                }
+                                                            }
+
+                                                            Rectangle { horizontal-stretch: 1; }
+
+                                                            Rectangle {
+                                                                height: 28px;
+                                                                y: (parent.height - self.height) / 2;
+                                                                KeycapRow {
+                                                                    keys: root.ruler-keys;
+                                                                    accent-style: false;
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -964,7 +1011,7 @@ export component MainWindow inherits Window {
                                                 x: cards.stacked ? 0px : shortcuts.width + cards.gap;
                                                 y: cards.stacked ? shortcuts.height + cards.gap : 0px;
                                                 width: cards.width - self.x;
-                                                height: cards.stacked ? self.preferred-height : shortcuts.height;
+                                                height: cards.stacked ? self.preferred-height : max(self.preferred-height, shortcuts.height);
                                                 background: Theme.bg-card;
                                                 border-radius: 8px;
                                                 border-width: 1px;
@@ -985,51 +1032,27 @@ export component MainWindow inherits Window {
                                                         Text {
                                                             text: I18n.home-utilities;
                                                             color: Theme.text-primary;
-                                                            font-size: 15.5px;
-                                                            font-weight: 400;
+                                                            font-size: 16px;
+                                                            font-weight: Theme.heading-weight;
                                                             vertical-alignment: center;
                                                         }
 
-                                                        Rectangle {
-                                                            width: 28px;
-                                                            height: 28px;
-                                                            border-radius: 4px;
-                                                            background: sort-ta.has-hover ? Theme.bg-nav-hover : transparent;
-                                                            IconSort {
-                                                                x: (parent.width - self.width) / 2;
-                                                                y: (parent.height - self.height) / 2;
-                                                            }
-                                                            sort-ta := TouchArea {
-                                                                mouse-cursor: pointer;
-                                                                clicked => { root.utilities-sort-rev = !root.utilities-sort-rev; }
-                                                            }
+                                                        SortButton {
+                                                            by-status: root.sort-by-status;
+                                                            choose(v) => { root.sort-changed(v); }
                                                         }
                                                     }
 
-                                                    if !root.utilities-sort-rev: UtilityListRow {
-                                                        icon: @image-url("../assets/icons/always_on_top.png");
-                                                        label: I18n.mod-aot;
-                                                        checked <=> root.aot-enabled;
-                                                        toggled => { root.aot-changed(); }
-                                                        open-page => { root.active-page = 2; }
-                                                    }
-
-                                                    UtilityListRow {
-                                                        icon: @image-url("../assets/icons/color_picker.png");
-                                                        label: I18n.mod-cp;
-                                                        checked <=> root.cp-enabled;
-                                                        show-divider: root.utilities-sort-rev;
-                                                        toggled => { root.cp-changed(); }
-                                                        open-page => { root.active-page = 3; }
-                                                    }
-
-                                                    if root.utilities-sort-rev: UtilityListRow {
-                                                        icon: @image-url("../assets/icons/always_on_top.png");
-                                                        label: I18n.mod-aot;
-                                                        checked <=> root.aot-enabled;
-                                                        show-divider: false;
-                                                        toggled => { root.aot-changed(); }
-                                                        open-page => { root.active-page = 2; }
+                                                    UtilitiesList {
+                                                        by-status: root.sort-by-status;
+                                                        aot-enabled <=> root.aot-enabled;
+                                                        cp-enabled <=> root.cp-enabled;
+                                                        ruler-enabled <=> root.ruler-enabled;
+                                                        toggled(page, v) => {
+                                                            if (page == 2) { root.aot-changed(); }
+                                                            if (page == 3) { root.cp-changed(); }
+                                                            if (page == 4) { root.ruler-changed(); }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1070,16 +1093,9 @@ export component MainWindow inherits Window {
                                                 Text {
                                                     text: I18n.gen-hero-desc;
                                                     color: Theme.text-primary;
-                                                    font-size: 14px;
+                                                    font-size: Theme.body;
                                                     font-weight: 400;
                                                     wrap: word-wrap;
-                                                }
-
-                                                Text {
-                                                    text: "v0.102.0";
-                                                    color: Theme.text-secondary;
-                                                    font-size: 13px;
-                                                    font-weight: 400;
                                                 }
                                             }
                                         }
@@ -1226,42 +1242,10 @@ export component MainWindow inherits Window {
                                     if root.active-page == 2: VerticalLayout {
                                         spacing: 8px;
 
-                                        HorizontalLayout {
-                                            spacing: 20px;
-                                            alignment: start;
-
-                                            Rectangle {
-                                                width: 210px;
-                                                height: 128px;
-                                                border-radius: 6px;
-                                                clip: true;
-                                                border-width: 1px;
-                                                border-color: Theme.border-subtle;
-                                                Image {
-                                                    source: @image-url("../assets/modules/always_on_top.png");
-                                                    width: 210px;
-                                                    height: 128px;
-                                                    image-fit: cover;
-                                                }
-                                            }
-
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                alignment: start;
-                                                padding-top: 6px;
-                                                spacing: 10px;
-
-                                                Text {
-                                                    text: I18n.aot-hero-desc;
-                                                    color: Theme.text-secondary;
-                                                    font-size: 14px;
-                                                    font-weight: 400;
-                                                    wrap: word-wrap;
-                                                }
-                                            }
+                                        ToolHeader {
+                                            illustration: @image-url("../assets/modules/always_on_top.png");
+                                            description: I18n.aot-hero-desc;
                                         }
-
-                                        Rectangle { height: 8px; background: transparent; }
 
                                         Rectangle {
                                             background: Theme.bg-card;
@@ -1288,7 +1272,7 @@ export component MainWindow inherits Window {
                                                     Text {
                                                         text: I18n.mod-aot;
                                                         color: Theme.text-primary;
-                                                        font-size: 14.5px;
+                                                        font-size: Theme.body;
                                                         font-weight: 400;
                                                         vertical-alignment: center;
                                                     }
@@ -1404,7 +1388,7 @@ export component MainWindow inherits Window {
                                                                 text: I18n.aot-border-title;
                                                                 wrap: word-wrap;
                                                                 color: Theme.text-primary;
-                                                                font-size: 14.5px;
+                                                                font-size: Theme.body;
                                                                 font-weight: 400;
                                                                 vertical-alignment: center;
                                                             }
@@ -1440,14 +1424,15 @@ export component MainWindow inherits Window {
                                                         Rectangle { height: 1px; background: Theme.border-subtle; }
                                                     HorizontalLayout {
                                                         padding-left: 56px;
-                                                        padding-right: 18px;
-                                                        padding-top: 12px;
-                                                        padding-bottom: 12px;
+                                                        padding-right: root.width < 600px ? 18px : 44px;
+                                                        padding-top: 10px;
+                                                        padding-bottom: 10px;
                                                         alignment: space-between;
 
-                                                        Text { text: I18n.aot-color-mode; color: Theme.text-primary; font-size: 14px; font-weight: 400; vertical-alignment: center; }
+                                                        Text { text: I18n.aot-color-mode; color: Theme.text-primary; font-size: Theme.body; font-weight: 400; vertical-alignment: center; }
 
                                                         FluentComboBox {
+                                                            width: root.width < 600px ? 184px : 240px;
                                                             options: [I18n.opt-win-default, I18n.aot-color-custom];
                                                             current-index: root.aot-use-system-accent ? 0 : 1;
                                                             selected(idx) => {
@@ -1461,33 +1446,33 @@ export component MainWindow inherits Window {
                                                         Rectangle { height: 1px; background: Theme.border-subtle; }
                                                         HorizontalLayout {
                                                             padding-left: 56px;
-                                                            padding-right: 18px;
-                                                            padding-top: 12px;
-                                                            padding-bottom: 12px;
+                                                            padding-right: root.width < 600px ? 18px : 44px;
+                                                            padding-top: 10px;
+                                                            padding-bottom: 10px;
                                                             alignment: space-between;
 
-                                                            Text { text: I18n.aot-border-color; color: Theme.text-primary; font-size: 14px; font-weight: 400; vertical-alignment: center; }
+                                                            Text { text: I18n.aot-border-color; color: Theme.text-primary; font-size: Theme.body; font-weight: 400; vertical-alignment: center; }
 
-                                                            HorizontalLayout {
-                                                                spacing: 7px;
-                                                                for hex-opt in ["#0078D4", "#E81123", "#107C10", "#FFB900", "#8764B8", "#00B7C3", "#FF8C00", "#FFFFFF"]: Rectangle {
-                                                                    width: 22px;
-                                                                    height: 22px;
-                                                                    border-radius: 11px;
-                                                                    border-width: root.aot-border-hex == hex-opt ? 2px : 1px;
-                                                                    border-color: root.aot-border-hex == hex-opt ? Theme.text-primary : Theme.border-strong;
-                                                                    background: hex-opt == "#0078D4" ? #0078d4
-                                                                        : hex-opt == "#E81123" ? #e81123
-                                                                        : hex-opt == "#107C10" ? #107c10
-                                                                        : hex-opt == "#FFB900" ? #ffb900
-                                                                        : hex-opt == "#8764B8" ? #8764b8
-                                                                        : hex-opt == "#00B7C3" ? #00b7c3
-                                                                        : hex-opt == "#FF8C00" ? #ff8c00
-                                                                        : #ffffff;
-                                                                    TouchArea {
-                                                                        mouse-cursor: pointer;
-                                                                        clicked => { root.aot-set-border-hex(hex-opt); }
-                                                                    }
+                                                            Rectangle {
+                                                                width: 82px;
+                                                                height: 32px;
+                                                                background: swatch.has-hover ? Theme.bg-card-hover : Theme.bg-input;
+                                                                border-radius: 4px;
+                                                                border-color: Theme.border-card;
+                                                                border-width: 1px;
+                                                                Rectangle {
+                                                                    x: 5px; y: 5px; width: 46px; height: 22px;
+                                                                    border-radius: 4px;
+                                                                    background: root.aot-border-color;
+                                                                    border-color: Theme.border-subtle;
+                                                                    border-width: 1px;
+                                                                }
+                                                                IconChevronDown { x: 58px; y: 9px; }
+                                                                swatch := TouchArea {
+                                                                    enabled: root.aot-show-border;
+                                                                    accessible-role: button;
+                                                                    accessible-label: I18n.aot-border-color;
+                                                                    clicked => { root.open-border-picker(self.absolute-position.x, self.absolute-position.y + self.height / 2, false); }
                                                                 }
                                                             }
                                                         }
@@ -1496,69 +1481,47 @@ export component MainWindow inherits Window {
                                                     Rectangle { height: 1px; background: Theme.border-subtle; }
                                                     HorizontalLayout {
                                                         padding-left: 56px;
-                                                        padding-right: 18px;
-                                                        padding-top: 12px;
-                                                        padding-bottom: 12px;
+                                                        padding-right: root.width < 600px ? 18px : 44px;
+                                                        padding-top: 10px;
+                                                        padding-bottom: 10px;
                                                         alignment: space-between;
 
-                                                        Text { text: I18n.aot-opacity; color: Theme.text-primary; font-size: 14px; font-weight: 400; vertical-alignment: center; }
+                                                        Text { text: I18n.aot-opacity; color: Theme.text-primary; font-size: Theme.body; font-weight: 400; vertical-alignment: center; }
 
-                                                        HorizontalLayout {
-                                                            spacing: 10px;
-                                                            Text {
-                                                                text: root.aot-border-opacity + "%";
-                                                                color: Theme.text-secondary;
-                                                                font-size: 13px;
-                                                                width: 38px;
-                                                                horizontal-alignment: right;
-                                                                vertical-alignment: center;
-                                                            }
-                                                            FluentSlider {
-                                                                width: 210px;
-                                                                minimum: 10;
-                                                                maximum: 100;
-                                                                value <=> root.aot-border-opacity;
-                                                                changed => { root.aot-changed(); }
-                                                            }
+                                                        FluentSlider {
+                                                            width: root.width < 600px ? 184px : 240px;
+                                                            minimum: 10;
+                                                            maximum: 100;
+                                                            value <=> root.aot-border-opacity;
+                                                            changed => { root.aot-changed(); }
                                                         }
                                                     }
 
                                                     Rectangle { height: 1px; background: Theme.border-subtle; }
                                                     HorizontalLayout {
                                                         padding-left: 56px;
-                                                        padding-right: 18px;
-                                                        padding-top: 12px;
-                                                        padding-bottom: 12px;
+                                                        padding-right: root.width < 600px ? 18px : 44px;
+                                                        padding-top: 10px;
+                                                        padding-bottom: 10px;
                                                         alignment: space-between;
 
-                                                        Text { text: I18n.aot-thickness; color: Theme.text-primary; font-size: 14px; font-weight: 400; vertical-alignment: center; }
+                                                        Text { text: I18n.aot-thickness; color: Theme.text-primary; font-size: Theme.body; font-weight: 400; vertical-alignment: center; }
 
-                                                        HorizontalLayout {
-                                                            spacing: 10px;
-                                                            Text {
-                                                                text: root.aot-border-thickness + " px";
-                                                                color: Theme.text-secondary;
-                                                                font-size: 13px;
-                                                                width: 38px;
-                                                                horizontal-alignment: right;
-                                                                vertical-alignment: center;
-                                                            }
-                                                            FluentSlider {
-                                                                width: 210px;
-                                                                minimum: 1;
-                                                                maximum: 16;
-                                                                value <=> root.aot-border-thickness;
-                                                                changed => { root.aot-changed(); }
-                                                            }
+                                                        FluentSlider {
+                                                            width: root.width < 600px ? 184px : 240px;
+                                                            minimum: 1;
+                                                            maximum: 16;
+                                                            value <=> root.aot-border-thickness;
+                                                            changed => { root.aot-changed(); }
                                                         }
                                                     }
 
                                                     Rectangle { height: 1px; background: Theme.border-subtle; }
                                                     HorizontalLayout {
                                                         padding-left: 56px;
-                                                        padding-right: 18px;
-                                                        padding-top: 12px;
-                                                        padding-bottom: 12px;
+                                                        padding-right: root.width < 600px ? 18px : 44px;
+                                                        padding-top: 10px;
+                                                        padding-bottom: 10px;
                                                         alignment: start;
 
                                                         FluentCheckBox {
@@ -1595,7 +1558,7 @@ export component MainWindow inherits Window {
                                                 HorizontalLayout {
                                                     spacing: 18px;
                                                     IconVolume { y: (parent.height - self.height) / 2; }
-                                                    Text { text: I18n.aot-sound-title; color: Theme.text-primary; font-size: 14.5px; font-weight: 400; vertical-alignment: center; }
+                                                    Text { text: I18n.aot-sound-title; color: Theme.text-primary; font-size: Theme.body; font-weight: 400; vertical-alignment: center; }
                                                 }
 
                                                 FluentToggle {
@@ -1673,45 +1636,25 @@ export component MainWindow inherits Window {
                                     }
 
                                     // ==================== PAGE 3: 颜色选取器 (STREAMLINED) ====================
+                                    if root.active-page == 4: RulerSettings {
+                                        enabled <=> root.ruler-enabled;
+                                        keys: root.ruler-keys;
+                                        mode <=> root.ruler-mode;
+                                        channel <=> root.ruler-channel;
+                                        units <=> root.ruler-units;
+                                        feet <=> root.ruler-feet;
+                                        line-color: root.ruler-color;
+                                        save => { root.ruler-changed(); }
+                                        shortcut => { root.open-hotkey-dialog(2); }
+                                        pick(x,y) => { root.open-border-picker(x,y,true); }
+                                    }
                                     if root.active-page == 3: VerticalLayout {
                                         spacing: 8px;
 
-                                        HorizontalLayout {
-                                            spacing: 20px;
-                                            alignment: start;
-
-                                            Rectangle {
-                                                width: 210px;
-                                                height: 128px;
-                                                border-radius: 6px;
-                                                clip: true;
-                                                border-width: 1px;
-                                                border-color: Theme.border-subtle;
-                                                Image {
-                                                    source: @image-url("../assets/modules/color_picker.png");
-                                                    width: 210px;
-                                                    height: 128px;
-                                                    image-fit: cover;
-                                                }
-                                            }
-
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                alignment: start;
-                                                padding-top: 6px;
-                                                spacing: 10px;
-
-                                                Text {
-                                                    text: I18n.cp-hero-desc;
-                                                    color: Theme.text-secondary;
-                                                    font-size: 14px;
-                                                    font-weight: 400;
-                                                    wrap: word-wrap;
-                                                }
-                                            }
+                                        ToolHeader {
+                                            illustration: @image-url("../assets/modules/color_picker.png");
+                                            description: I18n.cp-hero-desc;
                                         }
-
-                                        Rectangle { height: 8px; background: transparent; }
 
                                         Rectangle {
                                             background: Theme.bg-card;
@@ -1735,7 +1678,7 @@ export component MainWindow inherits Window {
                                                         y: (parent.height - self.height) / 2;
                                                         image-fit: contain;
                                                     }
-                                                    Text { text: I18n.cp-enable-label; color: Theme.text-primary; font-size: 14.5px; font-weight: 400; vertical-alignment: center; }
+                                                    Text { text: I18n.cp-enable-label; color: Theme.text-primary; font-size: Theme.body; font-weight: 400; vertical-alignment: center; }
                                                 }
 
                                                 FluentToggle {
@@ -1914,14 +1857,14 @@ export component MainWindow inherits Window {
                                                                 text: fmt.label;
                                                                 width: 58px;
                                                                 color: Theme.text-primary;
-                                                                font-size: 14px;
+                                                                font-size: Theme.body;
                                                                 font-weight: 400;
                                                                 vertical-alignment: center;
                                                             }
                                                             Text {
                                                                 text: fmt.value;
                                                                 color: Theme.text-secondary;
-                                                                font-size: 13.5px;
+                                                                font-size: Theme.body;
                                                                 font-weight: 400;
                                                                 vertical-alignment: center;
                                                             }
@@ -1991,7 +1934,7 @@ export component MainWindow inherits Window {
                         Text {
                             text: I18n.search-no-match;
                             color: Theme.text-secondary;
-                            font-size: 12.5px;
+                            font-size: Theme.caption;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
@@ -2027,7 +1970,7 @@ export component MainWindow inherits Window {
                                     text: hit.subtitle;
                                     overflow: elide;
                                     color: Theme.text-secondary;
-                                    font-size: 11.5px;
+                                    font-size: Theme.caption;
                                 }
                             }
                         }

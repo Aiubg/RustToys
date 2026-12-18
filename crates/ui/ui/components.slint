@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { I18n } from "i18n.slint";
-import { IconChevronDown, IconWinLogo, IconShiftKey, IconMinimize, IconMaximize, IconClose, IconReset, IconConflictBadge } from "icons.slint";
+import { IconSort, IconChevronDown, IconWinLogo, IconShiftKey, IconMinimize, IconMaximize, IconClose, IconReset, IconConflictBadge } from "icons.slint";
 
 /// Authentic Windows 11 Fluent ToggleSwitch
 export component FluentToggle inherits Rectangle {
@@ -19,7 +19,7 @@ export component FluentToggle inherits Rectangle {
         if root.show-label: Text {
             text: root.checked ? I18n.toggle-on : I18n.toggle-off;
             color: root.enabled ? Theme.text-primary : Theme.text-tertiary;
-            font-size: 14px;
+            font-size: Theme.body;
             font-weight: 400;
             vertical-alignment: center;
         }
@@ -101,7 +101,7 @@ export component FluentCheckBox inherits Rectangle {
         if root.label != "": Text {
             text: root.label;
             color: Theme.text-primary;
-            font-size: 14px;
+            font-size: Theme.body;
             font-weight: 400;
             vertical-alignment: center;
         }
@@ -203,27 +203,122 @@ export component FlyoutSurface inherits Rectangle {
     opacity: entered || !Theme.motion ? 1 : 0;
     animate y { duration: Theme.motion ? 190ms : 0ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
     animate opacity { duration: Theme.motion ? 120ms : 0ms; easing: ease-out; }
-    background: Theme.flyout-layer;
+    background: Theme.bg-flyout;
     border-radius: 7px;
     border-width: 1px;
     border-color: Theme.border-strong;
     clip: true;
 }
 
-/// Authentic WinUI 3 ComboBox with native floating PopupWindow flyout menu
+component UtilityListRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in-out property <bool> checked: false;
+    in property <int> rank;
+    callback toggled(bool);
+
+    height: 50px;
+    y: root.rank * self.height;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        alignment: space-between;
+
+        HorizontalLayout {
+            spacing: 14px;
+            Image {
+                source: root.icon;
+                width: 20px;
+                height: 20px;
+                y: (parent.height - self.height) / 2;
+                image-fit: contain;
+            }
+            Text {
+                text: root.label;
+                color: Theme.text-primary;
+                font-size: Theme.body;
+                font-weight: 400;
+                vertical-alignment: center;
+            }
+        }
+
+        FluentToggle {
+            y: (parent.height - self.height) / 2;
+            checked <=> root.checked;
+            toggled(v) => { root.toggled(v); }
+        }
+    }
+
+    if root.rank < 2: Rectangle {
+        x: 16px;
+        y: parent.height - 1px;
+        width: parent.width - 32px;
+        height: 1px;
+        background: Theme.border-subtle;
+    }
+}
+
+
+export component UtilitiesList inherits Rectangle {
+    in-out property <bool> aot-enabled;
+    in-out property <bool> cp-enabled;
+    in-out property <bool> ruler-enabled;
+    in property <bool> by-status;
+    callback toggled(int, bool);
+    height: 150px;
+
+    // Pinyin: Chuangkou, Pingmu, Yanse. English: Color, Screen, Window.
+    pure function key(name-rank: int, enabled: bool) -> int {
+        return name-rank + (root.by-status && !enabled ? 3 : 0);
+    }
+    private property <int> aot: key(I18n.en ? 2 : 0, aot-enabled);
+    private property <int> cp: key(I18n.en ? 0 : 2, cp-enabled);
+    private property <int> ruler: key(1, ruler-enabled);
+    pure function rank(k: int) -> int {
+        return (root.aot < k ? 1 : 0) + (root.cp < k ? 1 : 0) + (root.ruler < k ? 1 : 0);
+    }
+    UtilityListRow {
+        rank: root.rank(root.aot);
+        icon: @image-url("../assets/icons/always_on_top.png");
+        label: I18n.mod-aot;
+        checked <=> root.aot-enabled;
+        toggled(v) => { root.toggled(2, v); }
+    }
+    UtilityListRow {
+        rank: root.rank(root.cp);
+        icon: @image-url("../assets/icons/color_picker.png");
+        label: I18n.mod-cp;
+        checked <=> root.cp-enabled;
+        toggled(v) => { root.toggled(3, v); }
+    }
+    UtilityListRow {
+        rank: root.rank(root.ruler);
+        icon: @image-url("../assets/icons/screen_ruler.png");
+        label: I18n.mod-ruler;
+        checked <=> root.ruler-enabled;
+        toggled(v) => { root.toggled(4, v); }
+    }
+}
+
 export component FluentComboBox inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <bool> sort-button;
     in property <[string]> options: [];
-    in-out property <int> current-index: 0;
+    in property <int> current-index: 0;
     callback selected(int);
 
-    width: 196px;
-    height: 34px;
+    width: 204px;
+    height: 32px;
     border-radius: 4px;
-    background: ta.has-hover ? Theme.bg-card-hover : Theme.bg-input;
-    border-width: 1px;
+    background: ta.has-hover ? Theme.bg-nav-hover : (sort-button ? transparent : Theme.bg-input);
+    border-width: sort-button ? 0px : 1px;
     border-color: Theme.border-card;
-
-    HorizontalLayout {
+    if sort-button: IconSort {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    if !sort-button: HorizontalLayout {
         padding-left: 12px;
         padding-right: 10px;
         alignment: space-between;
@@ -232,7 +327,7 @@ export component FluentComboBox inherits Rectangle {
                 ? root.options[root.current-index]
                 : "";
             color: Theme.text-primary;
-            font-size: 14px;
+            font-size: Theme.body;
             font-weight: 400;
             vertical-alignment: center;
         }
@@ -241,67 +336,98 @@ export component FluentComboBox inherits Rectangle {
         }
     }
 
+
+    private property <int> highlight: -1;
+    private property <length> menu-width: sort-button ? (I18n.en ? 158px : 116px) : root.width + 12px;
     ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { menu-popup.show(); }
+        enabled: root.enabled;
+        mouse-cursor: root.sort-button ? pointer : default;
+        clicked => {
+            if (root.options.length > 0) {
+                root.highlight = -1;
+                popup.show();
+            }
+        }
     }
-
-    menu-popup := PopupWindow {
-        x: 0px;
-        y: root.height + 4px;
-        width: root.width;
-        height: root.options.length * 36px + 10px;
+    popup := PopupWindow {
+        x: root.sort-button ? root.width - root.menu-width - 8px : -14px;
+        y: root.sort-button ? root.height - 4px : root.height / 2 - 30px - 36px * root.current-index;
+        width: root.menu-width + 16px;
+        height: root.options.length * 36px + 26px;
         close-policy: close-on-click-outside;
-
-        menu-box := FlyoutSurface {
-            width: parent.width;
-            height: parent.height;
-
-            VerticalLayout {
-                padding: 5px;
-                spacing: 2px;
-
-                for opt[idx] in root.options: Rectangle {
-                    height: 34px;
-                    border-radius: 4px;
-                    background: idx == root.current-index
-                        ? Theme.bg-nav-selected
-                        : (opt-ta.has-hover ? Theme.bg-nav-hover : transparent);
-
-                    Rectangle {
-                        visible: idx == root.current-index;
-                        x: 2px;
-                        y: (parent.height - self.height) / 2;
-                        width: 3px;
-                        height: 16px;
-                        border-radius: 1.5px;
-                        background: Theme.accent;
-                    }
-
-                    HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
+        forward-focus: keys;
+        keys := FocusScope {
+            key-pressed(event) => {
+                if (event.text == Key.Escape) { popup.close(); return accept; }
+                if (event.text == Key.Return || event.text == " ") {
+                    root.selected(root.highlight < 0 ? root.current-index : root.highlight);
+                    popup.close();
+                    return accept;
+                }
+                if (event.text == Key.UpArrow || event.text == Key.DownArrow) {
+                    root.highlight = clamp((root.highlight < 0 ? root.current-index : root.highlight)
+                        + (event.text == Key.UpArrow ? -1 : 1), 0, root.options.length - 1);
+                    return accept;
+                }
+                reject
+            }
+            Rectangle {
+                x: 8px; y: 8px;
+                width: root.menu-width; height: parent.height - 16px;
+                background: Theme.bg-flyout;
+                border-radius: 8px;
+                border-color: Theme.border-card;
+                border-width: 1px;
+                drop-shadow-blur: 7px;
+                drop-shadow-offset-y: 2px;
+                drop-shadow-color: #00000024;
+                VerticalLayout {
+                    padding: 6px;
+                    spacing: 2px;
+                    for opt[idx] in root.options: Rectangle {
+                        height: 34px;
+                        border-radius: 4px;
+                        background: hit.has-hover || idx == root.highlight ? Theme.bg-nav-hover
+                            : !root.sort-button && idx == root.current-index ? Theme.bg-nav-selected : transparent;
+                        if idx == root.current-index && !root.sort-button: Rectangle {
+                            x: 0px; y: (parent.height - self.height) / 2;
+                            width: 3px; height: 16px;
+                            border-radius: 1.5px;
+                            background: Theme.accent;
+                        }
+                        if idx == root.current-index && root.sort-button: Path {
+                            x: 10px; y: 12px;
+                            width: 12px; height: 10px;
+                            stroke: Theme.text-secondary; stroke-width: 1.1px;
+                            commands: "M 1 5 L 4 8 L 11 1";
+                        }
                         Text {
-                            text: opt;
+                            x: root.sort-button ? 36px : 12px;
+                            width: parent.width - self.x - 6px;
+                            text: opt; overflow: elide;
                             color: Theme.text-primary;
-                            font-size: 14px;
-                            font-weight: 400;
+                            font-size: Theme.body;
                             vertical-alignment: center;
                         }
-                    }
-
-                    opt-ta := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            root.current-index = idx;
-                            root.selected(idx);
-                            menu-popup.close();
+                        hit := TouchArea {
+                            moved => { root.highlight = -1; }
+                            clicked => { root.selected(idx); popup.close(); }
                         }
                     }
                 }
             }
         }
     }
+}
+
+export component SortButton inherits FluentComboBox {
+    in property <bool> by-status;
+    callback choose(bool);
+    width: 28px; height: 28px;
+    sort-button: true;
+    options: I18n.en ? ["Alphabetical", "By status"] : ["字母顺序", "按状态"];
+    current-index: by-status ? 1 : 0;
+    selected(i) => { root.choose(i == 1); }
 }
 
 export component FluentButton inherits Rectangle {
@@ -378,7 +504,7 @@ export component KeycapRow inherits HorizontalLayout {
                     : (root.conflict-style
                         ? Theme.keycap-conflict-text
                         : (root.accent-style ? Theme.keycap-text : Theme.text-primary));
-                font-size: 12px;
+                font-size: Theme.caption;
                 font-weight: 400;
                 vertical-alignment: center;
                 wrap: no-wrap;
@@ -417,7 +543,7 @@ export component DialogKeycapRow inherits HorizontalLayout {
                 text: key;
                 color: Theme.keycap-text;
                 font-size: 16px;
-                font-weight: 400;
+                font-weight: Theme.heading-weight;
                 vertical-alignment: center;
                 wrap: no-wrap;
             }
@@ -465,14 +591,14 @@ export component HotkeyRecorderModal inherits Rectangle {
                 Text {
                     text: I18n.hk-dlg-title;
                     color: Theme.text-primary;
-                    font-size: 20px;
-                    font-weight: 400;
+                    font-size: Theme.subtitle;
+                    font-weight: Theme.heading-weight;
                 }
 
                 Text {
                     text: I18n.hk-dlg-hint;
                     color: Theme.text-primary;
-                    font-size: 14px;
+                    font-size: Theme.body;
                     font-weight: 400;
                     wrap: word-wrap;
                 }
@@ -492,7 +618,7 @@ export component HotkeyRecorderModal inherits Rectangle {
                     if root.keys.length == 0: Text {
                         text: I18n.hk-dlg-waiting;
                         color: Theme.text-secondary;
-                        font-size: 13.5px;
+                        font-size: Theme.body;
                         font-weight: 400;
                         width: parent.width;
                         height: parent.height;
@@ -521,7 +647,7 @@ export component HotkeyRecorderModal inherits Rectangle {
                             Text {
                                 text: I18n.btn-reset;
                                 color: Theme.text-primary;
-                                font-size: 13.5px;
+                                font-size: Theme.body;
                                 font-weight: 400;
                                 vertical-alignment: center;
                             }
@@ -549,7 +675,7 @@ export component HotkeyRecorderModal inherits Rectangle {
                             Text {
                                 text: I18n.btn-clear;
                                 color: Theme.text-primary;
-                                font-size: 13.5px;
+                                font-size: Theme.body;
                                 font-weight: 400;
                                 vertical-alignment: center;
                             }
@@ -581,7 +707,7 @@ export component HotkeyRecorderModal inherits Rectangle {
                         Text {
                             text: root.warning;
                             color: Theme.text-primary;
-                            font-size: 13.5px;
+                            font-size: Theme.body;
                             font-weight: 400;
                             vertical-alignment: center;
                             wrap: word-wrap;
@@ -621,7 +747,7 @@ export component HotkeyRecorderModal inherits Rectangle {
                             color: !root.can-save
                                 ? Theme.text-tertiary
                                 : (Theme.dark ? #111111 : #ffffff);
-                            font-size: 14px;
+                            font-size: Theme.body;
                             font-weight: 400;
                             horizontal-alignment: center;
                             vertical-alignment: center;
@@ -645,7 +771,7 @@ export component HotkeyRecorderModal inherits Rectangle {
                         Text {
                             text: I18n.btn-cancel;
                             color: Theme.text-primary;
-                            font-size: 14px;
+                            font-size: Theme.body;
                             font-weight: 400;
                             horizontal-alignment: center;
                             vertical-alignment: center;
@@ -680,7 +806,7 @@ export component ChoiceChip inherits Rectangle {
         Text {
             text: root.label;
             color: selected ? (Theme.dark ? #111111 : #ffffff) : Theme.text-primary;
-            font-size: 12px;
+            font-size: Theme.caption;
             vertical-alignment: center;
         }
     }
@@ -702,8 +828,8 @@ export component SectionTitle inherits Rectangle {
         y: root.top-gap;
         text: root.text;
         color: Theme.text-primary;
-        font-size: 14.5px;
-        font-weight: 400;
+        font-size: Theme.body;
+        font-weight: Theme.heading-weight;
         horizontal-alignment: left;
     }
 }
@@ -743,7 +869,7 @@ export component CaptionButton inherits Rectangle {
 export component NavGroupHeader inherits Rectangle {
     in property <image> icon;
     in property <string> label;
-    in-out property <bool> expanded: true;
+    in-out property <bool> expanded: false;
 
     height: 38px;
     border-radius: 4px;
@@ -751,23 +877,23 @@ export component NavGroupHeader inherits Rectangle {
 
     HorizontalLayout {
         padding-left: 12px;
-        padding-right: 10px;
-        spacing: 14px;
+        padding-right: 14px;
+        spacing: 16px;
         alignment: space-between;
 
         HorizontalLayout {
-            spacing: 14px;
+            spacing: 16px;
             Image {
                 source: root.icon;
-                width: 18px;
-                height: 18px;
+                width: 16px;
+                height: 16px;
                 y: (parent.height - self.height) / 2;
                 image-fit: contain;
             }
             Text {
                 text: root.label;
                 color: Theme.text-primary;
-                font-size: 14px;
+                font-size: Theme.body;
                 font-weight: 400;
                 vertical-alignment: center;
             }
@@ -798,22 +924,22 @@ export component NavChildItem inherits Rectangle {
     animate background { duration: Theme.motion ? 120ms : 0ms; }
 
     HorizontalLayout {
-        padding-left: 38px;
-        padding-right: 10px;
-        spacing: 14px;
+        padding-left: 12px + Theme.nav-child-indent;
+        padding-right: 14px;
+        spacing: 16px;
         alignment: start;
 
         Image {
             source: root.icon;
-            width: 18px;
-            height: 18px;
+            width: 16px;
+            height: 16px;
             y: (parent.height - self.height) / 2;
             image-fit: contain;
         }
         Text {
             text: root.label;
             color: Theme.text-primary;
-            font-size: 14px;
+            font-size: Theme.body;
             font-weight: 400;
             vertical-alignment: center;
         }
@@ -822,5 +948,43 @@ export component NavChildItem inherits Rectangle {
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+}
+
+export component ToolHeader inherits HorizontalLayout {
+    in property <image> illustration;
+    in property <string> description;
+    padding-bottom: 16px;
+    spacing: 20px;
+    alignment: start;
+
+    Rectangle {
+        width: 210px;
+        height: 128px;
+        border-radius: 6px;
+        clip: true;
+        border-width: 1px;
+        border-color: Theme.border-subtle;
+        Image {
+            source: root.illustration;
+            width: parent.width;
+            height: parent.height;
+            image-fit: cover;
+        }
+    }
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: start;
+        padding-top: 6px;
+        spacing: 10px;
+
+        Text {
+            text: root.description;
+            color: Theme.text-secondary;
+            font-size: Theme.body;
+            font-weight: 400;
+            wrap: word-wrap;
+        }
     }
 }

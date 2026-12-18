@@ -1,5 +1,8 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![windows_subsystem = "windows"]
 
+mod border_picker;
+mod combo;
+mod ruler;
 mod tray;
 
 use crossbeam_channel::{Sender, unbounded};
@@ -62,7 +65,7 @@ thread_local! {
 struct DetectedConflictGroup {
     hotkey: HotkeySpec,
     ignored: bool,
-    /// Module indices: 0 = Window Pinner (Always on Top), 1 = Color Picker.
+    /// Module indices: 0 = Window Pinner (Always on Top), 1 = Color Picker, 2 = Screen Ruler.
     modules: Vec<i32>,
     has_system_conflict: bool,
 }
@@ -127,6 +130,10 @@ impl SharedAppState {
             entries.push((1, ModuleId::ColorPicker, cfg.color_picker.hotkey.clone()));
         }
 
+        if cfg.screen_ruler.enabled && !cfg.screen_ruler.hotkey.modifiers.is_empty() {
+            entries.push((2, ModuleId::ScreenRuler, cfg.screen_ruler.hotkey.clone()));
+        }
+
         let mut grouped: Vec<(HotkeySpec, Vec<(i32, ModuleId)>)> = Vec::new();
         for (idx, mid, spec) in entries {
             if let Some((_, list)) = grouped.iter_mut().find(|(k, _)| *k == spec) {
@@ -172,6 +179,9 @@ impl SharedAppState {
         if cfg.color_picker.enabled {
             active.push((ModuleId::ColorPicker, cfg.color_picker.hotkey.clone()));
         }
+        if cfg.screen_ruler.enabled {
+            active.push((ModuleId::ScreenRuler, cfg.screen_ruler.hotkey.clone()));
+        }
         drop(cfg);
         self.hotkeys.update_hotkeys_sync(active);
     }
@@ -189,7 +199,33 @@ impl SharedAppState {
 fn apply_theme(theme: Theme<'_>, dark: bool) {
     theme.invoke_apply_dark(dark);
     theme.set_motion(rusttoys_winapi::theme::animations_enabled());
-    theme.set_transparency(rusttoys_winapi::theme::transparency_enabled());
+}
+
+fn set_utilities_sort(state: &Arc<SharedAppState>, by_status: bool) {
+    {
+        let mut cfg = state.config.write();
+        cfg.general.utilities_sort_by_status = by_status;
+        let _ = cfg.save(&state.config_path);
+    }
+    sync_all_windows_appearance_and_state(state);
+}
+
+fn sync_tray_utilities(state: &SharedAppState) {
+    UI_FLYOUT_SLOT.with(|c| {
+        if let Some(slot) = c.borrow().as_ref()
+            && let Some(win) = slot.borrow().as_ref()
+        {
+            populate_utilities(win, state);
+        }
+    });
+}
+
+fn populate_utilities(win: &TrayFlyoutWindow, state: &SharedAppState) {
+    let cfg = state.config.read();
+    win.set_sort_by_status(cfg.general.utilities_sort_by_status);
+    win.set_aot_enabled(cfg.always_on_top.enabled);
+    win.set_cp_enabled(cfg.color_picker.enabled);
+    win.set_ruler_enabled(cfg.screen_ruler.enabled);
 }
 
 fn sync_all_windows_appearance_and_state(state: &Arc<SharedAppState>) {
@@ -222,6 +258,7 @@ fn sync_all_windows_appearance_and_state(state: &Arc<SharedAppState>) {
         if let Some(slot) = c.borrow().as_ref()
             && let Some(w) = slot.borrow().as_ref()
         {
+            populate_utilities(w, state);
             apply_theme(w.global::<Theme>(), dark);
             w.global::<I18n>().set_en(en);
         }
@@ -378,7 +415,9 @@ fn hotkey_to_key_model(mods: Modifiers, vk: u32) -> ModelRc<SharedString> {
 }
 
 fn default_hotkey_for_target(target: i32) -> HotkeySpec {
-    if target == 0 {
+    if target == 2 {
+        rusttoys_core::ScreenRulerSettings::default().hotkey
+    } else if target == 0 {
         HotkeySpec::new(Modifiers::new(true, true, false, false), 0x54) // Win+Ctrl+T
     } else {
         HotkeySpec::new(Modifiers::new(true, false, false, true), 0x43) // Win+Shift+C
@@ -403,7 +442,7 @@ fn evaluate_hotkey_candidate(
     }
 
     let cfg = state.config.read();
-    if target == 0 && cfg.color_picker.hotkey == *spec {
+    if target != 1 && cfg.color_picker.hotkey == *spec {
         return (
             true,
             if en {
@@ -413,7 +452,7 @@ fn evaluate_hotkey_candidate(
             },
         );
     }
-    if target == 1 && cfg.always_on_top.hotkey == *spec {
+    if target != 0 && cfg.always_on_top.hotkey == *spec {
         return (
             true,
             if en {
@@ -421,6 +460,17 @@ fn evaluate_hotkey_candidate(
             } else {
                 "此快捷方式已分配给“窗口置顶器”。".to_string()
             },
+        );
+    }
+    if target != 2 && cfg.screen_ruler.hotkey == *spec {
+        return (
+            true,
+            if en {
+                "This shortcut is already assigned to Screen Ruler."
+            } else {
+                "此快捷方式已分配给“屏幕标尺”。"
+            }
+            .into(),
         );
     }
     drop(cfg);
@@ -575,6 +625,14 @@ fn search_settings(query: &str, is_en: bool) -> ModelRc<SearchHit> {
             3,
         ),
         (
+            "屏幕标尺",
+            "Screen Ruler",
+            "屏幕标尺",
+            "Screen Ruler",
+            "测量 距离 边界 间距 水平 垂直 像素 边缘检测 标尺 快捷键 ruler measure pixels spacing bounds shortcut",
+            4,
+        ),
+        (
             "主页",
             "Home",
             "RustToys",
@@ -626,7 +684,9 @@ fn populate_main_window(win: &MainWindow, state: &Arc<SharedAppState>) {
     win.set_conflict_count(state.count_hotkey_conflicts());
 
     // General
+    win.set_sort_by_status(cfg.general.utilities_sort_by_status);
     win.set_run_at_startup(cfg.general.run_at_startup);
+    win.set_app_version(concat!("v", env!("CARGO_PKG_VERSION")).into());
     win.set_start_minimized(cfg.general.start_minimized_to_tray);
     win.set_language_mode(match cfg.general.language {
         LanguagePreference::System => 0,
@@ -648,7 +708,6 @@ fn populate_main_window(win: &MainWindow, state: &Arc<SharedAppState>) {
     win.set_aot_show_border(cfg.always_on_top.show_border);
     win.set_aot_use_system_accent(cfg.always_on_top.use_system_accent_color);
     win.set_aot_border_color(rgb_to_slint(cfg.always_on_top.border_color));
-    win.set_aot_border_hex(SharedString::from(cfg.always_on_top.border_color.to_hex()));
     win.set_aot_border_opacity(cfg.always_on_top.border_opacity.clamp(10, 100) as i32);
     win.set_aot_border_thickness(cfg.always_on_top.border_thickness as i32);
     win.set_aot_round_corners(cfg.always_on_top.round_corners);
@@ -656,6 +715,15 @@ fn populate_main_window(win: &MainWindow, state: &Arc<SharedAppState>) {
     win.set_aot_excluded_text(SharedString::from(
         cfg.always_on_top.excluded_apps.join("\n"),
     ));
+
+    let r = &cfg.screen_ruler;
+    win.set_ruler_enabled(r.enabled);
+    win.set_ruler_keys(hotkey_to_key_model(r.hotkey.modifiers, r.hotkey.vk));
+    win.set_ruler_mode(r.mode.min(4) as i32);
+    win.set_ruler_channel(r.per_channel);
+    win.set_ruler_units(r.units.min(4) as i32);
+    win.set_ruler_feet(r.feet);
+    win.set_ruler_color(rgb_to_slint(r.line_color));
 
     // Color Picker
     win.set_cp_enabled(cfg.color_picker.enabled);
@@ -692,6 +760,8 @@ fn open_or_focus_main_window(
     let Ok(win) = MainWindow::new() else {
         return;
     };
+    let st = Arc::clone(state);
+    win.on_sort_changed(move |v| set_utilities_sort(&st, v));
     populate_main_window(&win, state);
     if let Some(p) = target_page {
         win.set_active_page(p);
@@ -876,6 +946,7 @@ fn open_or_focus_main_window(
                 .filter(|s| !s.is_empty())
                 .collect();
             st.save_and_apply(cfg);
+            sync_tray_utilities(&st);
             w.set_conflict_count(st.count_hotkey_conflicts());
             UI_CONFLICTS_SLOT.with(|c| {
                 if let Some(slot) = c.borrow().as_ref()
@@ -907,7 +978,9 @@ fn open_or_focus_main_window(
 
             let current = {
                 let cfg = st.config.read();
-                if target == 0 {
+                if target == 2 {
+                    cfg.screen_ruler.hotkey.clone()
+                } else if target == 0 {
                     cfg.always_on_top.hotkey.clone()
                 } else {
                     cfg.color_picker.hotkey.clone()
@@ -1026,7 +1099,9 @@ fn open_or_focus_main_window(
             };
             if let Some(hk) = cand {
                 let mut cfg = st.config.read().clone();
-                if target == 0 {
+                if target == 2 {
+                    cfg.screen_ruler.hotkey = hk;
+                } else if target == 0 {
                     cfg.always_on_top.hotkey = hk.clone();
                     w.set_aot_keys(hotkey_to_key_model(hk.modifiers, hk.vk));
                 } else {
@@ -1054,18 +1129,28 @@ fn open_or_focus_main_window(
         });
     }
 
+    border_picker::install(&win, state);
     {
-        let st = Arc::clone(state);
+        let st = state.clone();
         let weak = win.as_weak();
-        win.on_aot_set_border_hex(move |hex| {
+        win.on_ruler_changed(move || {
             let Some(w) = weak.upgrade() else { return };
-            if let Some(c) = RgbColor::from_hex(&hex) {
-                let mut cfg = st.config.read().clone();
-                cfg.always_on_top.border_color = c;
-                st.save_and_apply(cfg);
-                w.set_aot_border_color(rgb_to_slint(c));
-                w.set_aot_border_hex(SharedString::from(c.to_hex()));
-            }
+            let mut cfg = st.config.read().clone();
+            let r = &mut cfg.screen_ruler;
+            r.enabled = w.get_ruler_enabled();
+            r.mode = w.get_ruler_mode().clamp(0, 4) as u8;
+            r.per_channel = w.get_ruler_channel();
+            r.units = w.get_ruler_units().clamp(0, 4) as u8;
+            r.feet = w.get_ruler_feet();
+            st.save_and_apply(cfg);
+            sync_tray_utilities(&st);
+            w.set_conflict_count(st.count_hotkey_conflicts());
+        });
+        let st = state.clone();
+        win.on_ruler_launch(move || {
+            let _ = st
+                .event_tx
+                .send(AppEvent::HotkeyTriggered(ModuleId::ScreenRuler));
         });
     }
 
@@ -1082,6 +1167,7 @@ fn open_or_focus_main_window(
                 _ => ColorPickerActivation::PickAndOpenEditor,
             };
             st.save_and_apply(cfg);
+            sync_tray_utilities(&st);
             w.set_conflict_count(st.count_hotkey_conflicts());
             UI_CONFLICTS_SLOT.with(|c| {
                 if let Some(slot) = c.borrow().as_ref()
@@ -1194,11 +1280,9 @@ fn toggle_or_open_tray_flyout(
     apply_theme(win.global::<Theme>(), state.resolve_dark_theme());
     win.global::<I18n>().set_en(state.resolve_english());
     win.set_view_mode(initial_view);
-    {
-        let cfg = state.config.read();
-        win.set_aot_enabled(cfg.always_on_top.enabled);
-        win.set_cp_enabled(cfg.color_picker.enabled);
-    }
+    populate_utilities(&win, state);
+    let st = Arc::clone(state);
+    win.on_sort_changed(move |v| set_utilities_sort(&st, v));
 
     {
         let st = Arc::clone(state);
@@ -1208,26 +1292,6 @@ fn toggle_or_open_tray_flyout(
                 let _ = w.hide();
             }
             let _ = st.event_tx.send(AppEvent::LaunchColorPicker);
-        });
-    }
-    {
-        let st = Arc::clone(state);
-        let sl = Rc::clone(slot);
-        win.on_open_aot_settings(move || {
-            if let Some(w) = sl.borrow_mut().take() {
-                let _ = w.hide();
-            }
-            let _ = st.event_tx.send(AppEvent::ShowMainWindowPage(2));
-        });
-    }
-    {
-        let st = Arc::clone(state);
-        let sl = Rc::clone(slot);
-        win.on_open_cp_settings(move || {
-            if let Some(w) = sl.borrow_mut().take() {
-                let _ = w.hide();
-            }
-            let _ = st.event_tx.send(AppEvent::ShowMainWindowPage(3));
         });
     }
     {
@@ -1247,6 +1311,7 @@ fn toggle_or_open_tray_flyout(
             let mut cfg = st.config.read().clone();
             cfg.always_on_top.enabled = v;
             st.save_and_apply(cfg);
+            sync_all_windows_appearance_and_state(&st);
         });
     }
     {
@@ -1255,9 +1320,29 @@ fn toggle_or_open_tray_flyout(
             let mut cfg = st.config.read().clone();
             cfg.color_picker.enabled = v;
             st.save_and_apply(cfg);
+            sync_all_windows_appearance_and_state(&st);
         });
     }
 
+    {
+        let st = state.clone();
+        let sl = slot.clone();
+        win.on_launch_ruler(move || {
+            if let Some(w) = sl.borrow_mut().take() {
+                let _ = w.hide();
+            }
+            let _ = st
+                .event_tx
+                .send(AppEvent::HotkeyTriggered(ModuleId::ScreenRuler));
+        });
+        let st = state.clone();
+        win.on_ruler_toggled(move |v| {
+            let mut cfg = st.config.read().clone();
+            cfg.screen_ruler.enabled = v;
+            st.save_and_apply(cfg);
+            sync_all_windows_appearance_and_state(&st);
+        });
+    }
     if auto_dismiss {
         let opened_at = Instant::now();
         let sl = Rc::clone(slot);
@@ -1513,7 +1598,12 @@ fn populate_conflicts_window(win: &ConflictsWindow, state: &Arc<SharedAppState>)
                 .map(|&idx| ConflictModuleEntry {
                     module_idx: idx,
                     shortcut_name: SharedString::from(shortcut_lbl),
-                    module_name: SharedString::from(if idx == 0 { aot_lbl } else { cp_lbl }),
+                    module_name: SharedString::from(match idx {
+                        0 => aot_lbl,
+                        1 => cp_lbl,
+                        _ if en => "Screen Ruler",
+                        _ => "屏幕标尺",
+                    }),
                 })
                 .collect();
             ConflictGroupItem {
@@ -1529,6 +1619,17 @@ fn populate_conflicts_window(win: &ConflictsWindow, state: &Arc<SharedAppState>)
     win.set_groups(ModelRc::new(VecModel::from(groups)));
 }
 
+fn center_conflicts(dialog: &ConflictsWindow) {
+    if let Some(hwnd) = slint_hwnd(dialog.window()) {
+        let parent = UI_MAIN_SLOT.with(|slot| {
+            let slot = slot.borrow();
+            let main = slot.as_ref()?.borrow();
+            slint_hwnd(main.as_ref()?.window())
+        });
+        rusttoys_winapi::window::center_dialog(hwnd, parent);
+    }
+}
+
 fn open_or_focus_conflicts_window(
     slot: &Rc<RefCell<Option<ConflictsWindow>>>,
     state: &Arc<SharedAppState>,
@@ -1536,6 +1637,7 @@ fn open_or_focus_conflicts_window(
     if let Some(existing) = slot.borrow().as_ref() {
         populate_conflicts_window(existing, state);
         let _ = existing.show();
+        center_conflicts(existing);
         apply_win11_chrome(existing.window(), true);
         return;
     }
@@ -1603,7 +1705,7 @@ fn open_or_focus_conflicts_window(
     {
         let st = Arc::clone(state);
         win.on_open_module_page(move |module_idx| {
-            let page = if module_idx == 0 { 2 } else { 3 };
+            let page = 2 + module_idx;
             let _ = st.event_tx.send(AppEvent::ShowMainWindowPage(page));
         });
     }
@@ -1656,7 +1758,9 @@ fn open_or_focus_conflicts_window(
 
             let current = {
                 let cfg = st.config.read();
-                if target == 0 {
+                if target == 2 {
+                    cfg.screen_ruler.hotkey.clone()
+                } else if target == 0 {
                     cfg.always_on_top.hotkey.clone()
                 } else {
                     cfg.color_picker.hotkey.clone()
@@ -1772,7 +1876,9 @@ fn open_or_focus_conflicts_window(
             };
             if let Some(hk) = cand {
                 let mut cfg = st.config.read().clone();
-                if target == 0 {
+                if target == 2 {
+                    cfg.screen_ruler.hotkey = hk;
+                } else if target == 0 {
                     cfg.always_on_top.hotkey = hk;
                 } else {
                     cfg.color_picker.hotkey = hk;
@@ -1808,11 +1914,13 @@ fn open_or_focus_conflicts_window(
     }
 
     let _ = win.show();
+    center_conflicts(&win);
     apply_win11_chrome(win.window(), true);
     {
         let weak = win.as_weak();
         Timer::single_shot(Duration::from_millis(25), move || {
             if let Some(w) = weak.upgrade() {
+                center_conflicts(&w);
                 apply_win11_chrome(w.window(), false);
             }
         });
@@ -1821,16 +1929,58 @@ fn open_or_focus_conflicts_window(
     *slot.borrow_mut() = Some(win);
 }
 
+fn should_open_settings(start_in_tray: bool, minimized: bool, explicit: bool) -> bool {
+    !minimized && (explicit || !start_in_tray)
+}
+
+#[test]
+fn startup_respects_tray_preference_and_explicit_requests() {
+    assert!(!should_open_settings(true, false, false));
+    assert!(should_open_settings(false, false, false));
+    assert!(should_open_settings(true, false, true));
+    assert!(!should_open_settings(false, true, false));
+}
+
 fn main() {
     enable_per_monitor_dpi_awareness();
 
-    let Some(instance_guard) = SingleInstanceGuard::acquire() else {
+    let args: Vec<String> = std::env::args().collect();
+    let arg_minimized = args.iter().any(|a| a == "--minimized");
+    let arg_editor = args.iter().any(|a| a == "--editor");
+    let arg_flyout = args.iter().any(|a| a == "--flyout");
+    let arg_flyout_apps = args.iter().any(|a| a == "--flyout-apps");
+    let arg_conflicts = args.iter().any(|a| a == "--conflicts");
+    let arg_pick = args.iter().any(|a| a == "--pick");
+    let arg_maximized = args.iter().any(|a| a == "--maximized");
+    let arg_page = args.iter().find_map(|a| {
+        a.strip_prefix("--page=")
+            .and_then(|v| v.parse::<i32>().ok())
+    });
+
+    let config_path = AppConfig::default_path();
+    let mut config = AppConfig::load_or_default(&config_path);
+    let explicit = arg_page.is_some() || arg_maximized || args.iter().any(|a| a == "--settings");
+    let show_settings = should_open_settings(
+        config.general.start_minimized_to_tray,
+        arg_minimized,
+        explicit,
+    );
+    let Some(instance_guard) = SingleInstanceGuard::acquire(show_settings) else {
         return;
     };
 
     let _ = slint::BackendSelector::new()
         .backend_name("winit".into())
         .with_winit_window_attributes_hook(|attrs| {
+            if ruler::CREATING_OVERLAY.get() {
+                // Leave the desktop visible until the first opaque frame is ready.
+                return attrs
+                    .with_class_name(rusttoys_winapi::screen::OVERLAY_CLASS)
+                    .with_transparent(true)
+                    .with_corner_preference(CornerPreference::DoNotRound)
+                    .with_undecorated_shadow(false)
+                    .with_skip_taskbar(true);
+            }
             attrs
                 .with_transparent(false)
                 .with_corner_preference(CornerPreference::Round)
@@ -1838,8 +1988,6 @@ fn main() {
         })
         .select();
 
-    let config_path = AppConfig::default_path();
-    let mut config = AppConfig::load_or_default(&config_path);
     config.general.run_at_startup = is_autostart_enabled();
 
     // Normalize legacy prototype configs that had non-standard formats enabled
@@ -1894,19 +2042,6 @@ fn main() {
     UI_CONFLICTS_SLOT.with(|c| *c.borrow_mut() = Some(Rc::clone(&conflicts_slot)));
     UI_TRAY_HANDLE.with(|c| *c.borrow_mut() = tray_handle.clone());
 
-    let args: Vec<String> = std::env::args().collect();
-    let arg_minimized = args.iter().any(|a| a == "--minimized");
-    let arg_editor = args.iter().any(|a| a == "--editor");
-    let arg_flyout = args.iter().any(|a| a == "--flyout");
-    let arg_flyout_apps = args.iter().any(|a| a == "--flyout-apps");
-    let arg_conflicts = args.iter().any(|a| a == "--conflicts");
-    let arg_pick = args.iter().any(|a| a == "--pick");
-    let arg_maximized = args.iter().any(|a| a == "--maximized");
-    let arg_page = args.iter().find_map(|a| {
-        a.strip_prefix("--page=")
-            .and_then(|v| v.parse::<i32>().ok())
-    });
-
     {
         let st_init = Arc::clone(&state);
         let init_color = config
@@ -1915,7 +2050,7 @@ fn main() {
             .first()
             .copied()
             .unwrap_or(RgbColor::new(251, 251, 251));
-        let start_min = config.general.start_minimized_to_tray;
+        let no_tray = tray_handle.is_none();
 
         let _ = slint::invoke_from_event_loop(move || {
             if arg_pick {
@@ -1944,7 +2079,7 @@ fn main() {
                         open_or_update_color_editor(slot, &st_init, init_color, Some(pos));
                     }
                 });
-            } else if !arg_minimized && !start_min {
+            } else if show_settings || no_tray {
                 UI_MAIN_SLOT.with(|c| {
                     if let Some(slot) = c.borrow().as_ref() {
                         open_or_focus_main_window(slot, &st_init, arg_page);
@@ -1972,6 +2107,12 @@ fn main() {
                 match ev {
                     AppEvent::HotkeyTriggered(ModuleId::AlwaysOnTop) => {
                         state_bg.aot.on_hotkey();
+                    }
+                    AppEvent::HotkeyTriggered(ModuleId::ScreenRuler) => {
+                        let cfg = state_bg.config.read().screen_ruler.clone();
+                        let en = state_bg.resolve_english();
+                        let dark = state_bg.resolve_dark_theme();
+                        let _ = slint::invoke_from_event_loop(move || ruler::toggle(cfg, en, dark));
                     }
                     AppEvent::HotkeyTriggered(ModuleId::ColorPicker) => {
                         state_bg.color_picker.on_hotkey();

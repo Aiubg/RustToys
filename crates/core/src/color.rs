@@ -14,7 +14,7 @@ impl RgbColor {
 
     pub fn from_hex(input: &str) -> Option<Self> {
         let s = input.trim().trim_start_matches('#');
-        if s.len() != 6 {
+        if s.len() != 6 || !s.is_ascii() {
             return None;
         }
         let r = u8::from_str_radix(&s[0..2], 16).ok()?;

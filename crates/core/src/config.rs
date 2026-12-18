@@ -121,6 +121,7 @@ pub struct GeneralSettings {
     pub language: LanguagePreference,
     pub theme: ThemePreference,
     pub show_tray_icon: bool,
+    pub utilities_sort_by_status: bool,
     pub ignored_conflict_hotkeys: Vec<HotkeySpec>,
 }
 
@@ -132,6 +133,7 @@ impl Default for GeneralSettings {
             language: LanguagePreference::System,
             theme: ThemePreference::System,
             show_tray_icon: true,
+            utilities_sort_by_status: false,
             ignored_conflict_hotkeys: Vec::new(),
         }
     }
@@ -226,12 +228,41 @@ impl ColorPickerSettings {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScreenRulerSettings {
+    pub enabled: bool,
+    pub hotkey: HotkeySpec,
+    /// 0 = toolbar, 1 = bounds, 2 = cross, 3 = horizontal, 4 = vertical.
+    pub mode: u8,
+    pub per_channel: bool,
+    /// 0 = px only, 1 = inches, 2 = cm, 3 = mm, 4 = DIP.
+    pub units: u8,
+    pub feet: bool,
+    pub line_color: RgbColor,
+}
+
+impl Default for ScreenRulerSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            hotkey: HotkeySpec::new(Modifiers::new(true, true, false, true), 0x4d),
+            mode: 0,
+            per_channel: false,
+            units: 0,
+            feet: true,
+            line_color: RgbColor::new(255, 69, 0),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
     pub general: GeneralSettings,
     pub always_on_top: AlwaysOnTopSettings,
     pub color_picker: ColorPickerSettings,
+    pub screen_ruler: ScreenRulerSettings,
 }
 
 impl AppConfig {
@@ -302,6 +333,31 @@ mod tests {
 
     static TEST_DIR_SEQ: AtomicU64 = AtomicU64::new(0);
 
+    #[test]
+    fn legacy_ruler_preferences_keep_supported_fields() {
+        let cfg: AppConfig =
+            toml::from_str("[screen_ruler]\ncontinuous = true\nunits = 3").unwrap();
+        assert_eq!(cfg.screen_ruler.units, 3);
+        assert!(!toml::to_string(&cfg).unwrap().contains("continuous"));
+    }
+
+    #[test]
+    fn ruler_defaults_and_preferences_roundtrip() {
+        let mut cfg: AppConfig =
+            toml::from_str("[general]\nstart_minimized_to_tray = true").unwrap();
+        assert!(cfg.general.start_minimized_to_tray);
+        assert_eq!(
+            cfg.screen_ruler.hotkey,
+            HotkeySpec::new(Modifiers::new(true, true, false, true), 0x4d)
+        );
+        cfg.screen_ruler.line_color = RgbColor::new(13, 45, 90);
+        cfg.screen_ruler.units = 4;
+        cfg.screen_ruler.mode = 2;
+        let cfg: AppConfig = toml::from_str(&toml::to_string(&cfg).unwrap()).unwrap();
+        assert_eq!(cfg.screen_ruler.line_color, RgbColor::new(13, 45, 90));
+        assert_eq!((cfg.screen_ruler.mode, cfg.screen_ruler.units), (2, 4));
+    }
+
     fn make_temp_dir(label: &str) -> PathBuf {
         let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!(
@@ -321,6 +377,20 @@ mod tests {
         assert_eq!(hk.display_string(), "Win + Ctrl + T");
         let cp = ColorPickerSettings::default().hotkey;
         assert_eq!(cp.display_string(), "Win + Shift + C");
+    }
+
+    #[test]
+    fn utilities_sort_is_backward_compatible_and_persistent() {
+        let mut cfg: AppConfig = toml::from_str("[general]").unwrap();
+        assert!(!cfg.general.utilities_sort_by_status);
+        cfg.general.utilities_sort_by_status = true;
+        let saved = toml::to_string(&cfg).unwrap();
+        assert!(
+            toml::from_str::<AppConfig>(&saved)
+                .unwrap()
+                .general
+                .utilities_sort_by_status
+        );
     }
 
     #[test]

@@ -55,7 +55,7 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
         let val_w = to_wide(APP_VALUE_NAME);
         let result = if enabled {
             let exe = std::env::current_exe().map_err(|e| format!("current_exe failed: {e}"))?;
-            let cmd = format!("\"{}\" --minimized", exe.display());
+            let cmd = format!("\"{}\"", exe.display());
             let cmd_w = to_wide(&cmd);
             let bytes = std::slice::from_raw_parts(
                 cmd_w.as_ptr() as *const u8,

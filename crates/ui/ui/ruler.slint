@@ -1,0 +1,275 @@
+import { Theme } from "theme.slint";
+import { I18n } from "i18n.slint";
+import { ToolHeader, FluentToggle, FluentComboBox, KeycapRow, SectionTitle } from "components.slint";
+import { IconChevronDown, IconEditPen } from "icons.slint";
+
+component Row inherits Rectangle {
+    in property <string> label;
+    height: 62px;
+    border-radius: 6px;
+    background: Theme.bg-card;
+    border-color: Theme.border-card;
+    border-width: 1px;
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 14px;
+        Text {
+            text: root.label;
+            color: Theme.text-primary;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+        @children
+    }
+}
+
+export component RulerSettings inherits VerticalLayout {
+    in-out property <bool> enabled;
+    in property <[string]> keys;
+    in-out property <int> mode;
+    in-out property <bool> channel;
+    in-out property <int> units;
+    in-out property <bool> feet;
+    in property <color> line-color;
+    callback shortcut();
+    callback pick(length, length);
+    callback save();
+    spacing: 8px;
+
+    ToolHeader {
+        illustration: @image-url("../assets/modules/screen_ruler.png");
+        description: I18n.ruler-hero-desc;
+    }
+    Row {
+        label: I18n.en ? "Enable Screen Ruler" : "启用屏幕标尺";
+        FluentToggle { y: (parent.height - self.height) / 2; checked <=> root.enabled; show-label: true; toggled => { root.save(); } }
+    }
+    Rectangle {
+        height: settings.preferred-height;
+        opacity: root.enabled ? 1 : 0.44;
+        animate opacity { duration: Theme.motion ? 140ms : 0ms; }
+        settings := VerticalLayout {
+            spacing: 8px;
+            SectionTitle { text: I18n.en ? "Activation" : "激活"; }
+            Row {
+                label: I18n.en ? "Activation shortcut" : "激活快捷键";
+                Rectangle {
+                    width: keys-row.preferred-width + 40px;
+                    keys-row := KeycapRow { x: 0px; height: 28px; keys: root.keys; y: (parent.height - self.height) / 2; width: self.preferred-width; }
+                    IconEditPen { x: parent.width - 22px; y: (parent.height - self.height) / 2; }
+                    TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.shortcut(); } }
+                }
+            }
+            Row {
+                label: I18n.en ? "Default mode" : "默认模式";
+                FluentComboBox {
+                    enabled: root.enabled;
+                    y: (parent.height - self.height) / 2;
+                    options: I18n.en ? ["None", "Bounds", "Spacing", "Horizontal", "Vertical"] : ["无", "边界", "间距", "水平", "垂直"];
+                    current-index: root.mode;
+                    selected(i) => { root.mode = i; root.save(); }
+                }
+            }
+            SectionTitle { text: I18n.en ? "Measurement" : "测量"; }
+            Row {
+                label: I18n.en ? "Detect edges per color channel" : "按颜色通道检测边缘";
+                FluentToggle { enabled: root.enabled; y: (parent.height - self.height) / 2; checked <=> root.channel; show-label: true; toggled => { root.save(); } }
+            }
+            Row {
+                label: I18n.en ? "Additional unit" : "额外度量单位";
+                FluentComboBox {
+                    enabled: root.enabled;
+                    y: (parent.height - self.height) / 2;
+                    options: I18n.en ? ["Pixels only", "Inches", "Centimeters", "Millimeters", "DIP"] : ["仅显示像素", "英寸", "厘米", "毫米", "设备无关像素 (DIP)"];
+                    current-index: root.units;
+                    selected(i) => { root.units = i; root.save(); }
+                }
+            }
+            Row {
+                label: I18n.en ? "Draw feet on measurement lines" : "在测量线两端绘制脚标记";
+                FluentToggle { enabled: root.enabled; y: (parent.height - self.height) / 2; checked <=> root.feet; show-label: true; toggled => { root.save(); } }
+            }
+            Row {
+                label: I18n.en ? "Line color" : "线条颜色";
+                Rectangle {
+                    y: (parent.height - self.height) / 2; width: 82px; height: 32px; background: Theme.bg-input;
+                    border-color: Theme.border-card; border-width: 1px; border-radius: 4px;
+                    Rectangle { x: 5px; y: 5px; width: 46px; height: 22px; border-radius: 4px; background: root.line-color; }
+                    IconChevronDown { x: 58px; y: 9px; }
+                    TouchArea { enabled: root.enabled; clicked => { root.pick(self.absolute-position.x, self.absolute-position.y + self.height / 2); } }
+                }
+            }
+        }
+    }
+}
+
+export struct RulerMark {
+    left: length, top: length, w: length, h: length,
+    cx: length, cy: length, label: string, mode: int,
+}
+
+component Measurement inherits Rectangle {
+    in property <RulerMark> m;
+    in property <color> ink;
+    in property <bool> feet;
+    in property <length> stroke;
+    if m.mode == 1: Rectangle {
+        x: root.m.left; y: root.m.top; width: root.m.w; height: root.m.h;
+        border-width: root.stroke; border-color: root.ink;
+        background: root.ink.with-alpha(0.09);
+    }
+    if m.mode == 2 || m.mode == 3: Rectangle {
+        x: root.m.left; y: root.m.cy; width: root.m.w; height: root.stroke;
+        background: root.ink;
+        for n in 2: Rectangle {
+            visible: root.feet; x: n * (parent.width - root.stroke); y: -2px;
+            width: root.stroke; height: 4px + root.stroke; background: root.ink;
+        }
+    }
+    if m.mode == 2 || m.mode == 4: Rectangle {
+        x: root.m.cx; y: root.m.top; width: root.stroke; height: root.m.h;
+        background: root.ink;
+        for n in 2: Rectangle {
+            visible: root.feet; x: -2px; y: n * (parent.height - root.stroke);
+            height: root.stroke; width: 4px + root.stroke; background: root.ink;
+        }
+    }
+    Rectangle {
+        // Prefer the lower-left quadrant and flip at the work surface edges.
+        property <length> gap: 5px;
+        x: root.m.cx >= self.width + gap * 2 ? root.m.cx - self.width - gap
+            : min(root.width - self.width - gap, root.m.cx + gap);
+        y: root.m.cy + self.height + gap * 2 <= root.height ? root.m.cy + gap
+            : max(gap, root.m.cy - self.height - gap);
+        width: result.preferred-width + 16px;
+        height: result.preferred-height + 10px;
+        background: Theme.bg-chrome;
+        border-radius: 4px;
+        border-width: root.stroke;
+        border-color: Theme.dark ? #616161 : #b7b7b7;
+        drop-shadow-color: #00000030;
+        drop-shadow-blur: 9px;
+        drop-shadow-offset-y: 3px;
+        result := Text {
+            text: root.m.label; color: Theme.dark ? #fff : #111;
+            font-size: 14px; font-weight: 400;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+    }
+}
+
+export component RulerWindow inherits Window {
+    title: I18n.mod-ruler;
+    icon: @image-url("../assets/icons/screen_ruler.png");
+    no-frame: true;
+    always-on-top: true;
+    default-font-family: Theme.font;
+    background: Theme.bg-chrome;
+    in property <image> desktop;
+    in property <int> mode;
+    in property <color> ink;
+    in property <bool> feet;
+    in property <length> stroke;
+    in property <[RulerMark]> pinned;
+    in property <RulerMark> current;
+    in property <bool> measuring;
+    callback select-tool(int);
+    callback pointer(int, length, length);
+    callback wheel(int);
+    callback drag-bar();
+    if root.mode > 0: Rectangle {
+        Image { source: root.desktop; width: parent.width; height: parent.height; image-fit: fill; }
+        for mark in root.pinned: Measurement {
+            m: mark; feet: root.feet; ink: root.ink; stroke: root.stroke;
+        }
+        if root.measuring: Measurement {
+            m: root.current; feet: root.feet; ink: root.ink; stroke: root.stroke;
+        }
+        TouchArea {
+            mouse-cursor: root.mode == 1 ? default : none;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.move) { root.pointer(0, self.mouse-x, self.mouse-y); }
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) { root.select-tool(-1); }
+                if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) { root.pointer(1,self.mouse-x,self.mouse-y); }
+                if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.up) { root.pointer(2,self.mouse-x,self.mouse-y); }
+            }
+            scroll-event(ev) => {
+                if (root.mode >= 2 && ev.delta-y != 0px) {
+                    root.wheel(ev.delta-y > 0px ? 15 : -15);
+                }
+                accept
+            }
+        }
+    }
+    out property <length> bar-width: 214px;
+    out property <length> bar-height: 48px;
+    bar := Rectangle {
+        width: root.bar-width; height: root.bar-height;
+        x: (parent.width - self.width) / 2 + root.offset-x;
+        y: root.mode == 0 ? 0px : 16px + root.offset-y;
+        background: Theme.bg-chrome;
+        border-radius: 8px;
+        border-color: Theme.border-strong;
+        border-width: root.mode == 0 ? 0px : 1px;
+        drop-shadow-blur: 12px; drop-shadow-color: #00000035; drop-shadow-offset-y: 3px;
+        TouchArea {
+            mouse-cursor: move;
+            property <length> dx;
+            property <length> dy;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down) {
+                    self.dx = self.mouse-x; self.dy = self.mouse-y;
+                    if (root.mode == 0) { root.drag-bar(); }
+                }
+                if (ev.kind == PointerEventKind.move && self.pressed && root.mode > 0) {
+                    root.offset-x = clamp(root.offset-x + self.mouse-x - self.dx, -(root.width - bar.width)/2, (root.width - bar.width)/2);
+                    root.offset-y = clamp(root.offset-y + self.mouse-y - self.dy, -16px, root.height - bar.height - 16px);
+                }
+            }
+        }
+        for name[i] in (I18n.en ? ["Bounds","Spacing","Horizontal","Vertical"] : ["边界","间距","水平","垂直"]): Rectangle {
+            x: 2px + i * 40px; y: 6px; width: 36px; height: 36px;
+            accessible-role: button;
+            accessible-label: name + " (Ctrl+" + (i + 1) + ")";
+            accessible-action-default => { root.select-tool(i+1); }
+            border-radius: 4px;
+            background: zone.pressed ? Theme.bg-nav-selected
+                : root.mode == i+1 ? Theme.accent-soft
+                : zone.has-hover ? (Theme.dark ? #ffffff14 : #0000000c) : transparent;
+            Path {
+                x: 8px; y: 8px; width: 20px; height: 20px;
+                viewbox-width: 20; viewbox-height: 20;
+                stroke: Theme.text-primary;
+                stroke-width: 1px;
+                fill: transparent;
+                commands: i == 0
+                    ? "M 4 6 L 4 5 Q 4 4 5 4 L 6 4 M 8 4 H 10 M 12 4 H 14 M 16 4 V 6 M 16 8 V 10 M 16 12 V 14 M 16 15 Q 16 16 15 16 H 14 M 12 16 H 10 M 8 16 H 6 M 5 16 Q 4 16 4 15 V 14 M 4 12 V 10 M 4 8 V 7"
+                    : i == 1 ? "M 2 10 H 18 M 2 6.5 V 13.5 M 18 6.5 V 13.5 M 10 2 V 18 M 6.5 2 H 13.5 M 6.5 18 H 13.5"
+                    : i == 2 ? "M 2.5 10 H 17.5 M 2.5 6.5 V 13.5 M 17.5 6.5 V 13.5"
+                    : "M 10 2.5 V 17.5 M 6.5 2.5 H 13.5 M 6.5 17.5 H 13.5";
+            }
+            zone := TouchArea { clicked => { root.select-tool(i+1); } }
+        }
+        Rectangle { x: 167px; y: 8px; width: 1px; height: 32px; background: Theme.border-card; }
+        Rectangle {
+            x: 176px; y: 6px; width: 36px; height: 36px; border-radius: 4px;
+            accessible-role: button;
+            accessible-label: I18n.en ? "Close (Esc)" : "关闭 (Esc)";
+            accessible-action-default => { root.select-tool(-1); }
+            background: close-area.has-hover ? Theme.close-hover : transparent;
+            Path {
+                x: 12px; y: 12px; width: 12px; height: 12px;
+                viewbox-width: 12; viewbox-height: 12;
+                stroke: close-area.has-hover ? white : (Theme.dark ? #ff7078 : #ff0014);
+                stroke-width: 1.25px;
+                fill: transparent;
+                commands: "M 0.5 0.5 L 11.5 11.5 M 11.5 0.5 L 0.5 11.5";
+            }
+            close-area := TouchArea { clicked => { root.select-tool(-1); } }
+        }
+    }
+    private property <length> offset-x;
+    private property <length> offset-y;
+}

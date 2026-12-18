@@ -14,13 +14,17 @@ Inspired by Microsoft PowerToys, RustToys focuses on native Windows 11 visual fi
   - System-wide eyedropper (`Win + Shift + C` by default) with compact DPI-aware pill overlay and scroll-wheel pixel magnifier.
   - Configurable activation behavior: pick & open editor, open editor only, or pick only (unified across hotkey and Quick Access).
   - Minimal frameless Color Editor that appears near the click position, with 5-step shade strip, color history swatches, and one-click copy for `HEX`, `RGB`, `HSL`, `HSV`, and `CMYK`.
+- **Screen Ruler (屏幕标尺)**
+  - Press `Win + Ctrl + Shift + M` or launch from Quick Access. Choose bounds, cross, horizontal, or vertical with the toolbar or `Ctrl + 1` through `Ctrl + 4`.
+  - Drag for bounds or hover to detect edges. Scroll to adjust tolerance by 15. Click or release to copy, hold Shift to keep measurements, and press Esc or right-click to exit.
+  - Settings include a default tool, per-channel comparison, line color, end marks, and additional units. Measurements use a snapshot of each display and report physical pixels within a single display. Physical units depend on the DPI reported by the monitor.
 - **Shortcut Conflicts Manager (快捷方式冲突)**
   - Detects both inter-module shortcut collisions and Windows system shortcut conflicts in real time.
   - Dedicated resolution window with conflict grouping, per-shortcut ignore persistence, inline hotkey re-recording modal, direct module navigation, and Windows shortcuts reference link.
 - **Windows 11 Native Experience & i18n**
-  - Seamless Windows 11 Mica-style UI with Light / Dark / Windows Default theme support, native rounded corners, custom titlebar with native Windows right-click system menu, and interactive search.
+  - Windows 11 settings UI with Light / Dark / Windows Default theme support, native rounded corners, custom titlebar with native Windows right-click system menu, and interactive search.
   - Built-in Simplified Chinese (`简体中文`) and English (`English`) localization, defaulting to **Windows default** (`GetUserDefaultUILanguage`) with live switching across all windows and the system tray menu.
-  - System tray quick-access flyout (`Quick Access` / `All apps` with slide transition) and startup registration.
+  - The tray and home page share the Utilities sort order. Quick Access and shortcut cards show enabled tools only.
 
 ## Workspace Architecture
 
@@ -32,7 +36,7 @@ crates/
 ├── modules/
 │   ├── always-on-top/     # Window Pinner module & layered rounded border manager
 │   └── color-picker/      # Color Picker module & GDI/layered cursor overlay
-└── app/                   # RustToys binary entry point, tray orchestration, event dispatcher
+└── app/                   # RustToys entry point, Screen Ruler, tray, and event dispatcher
 ```
 
 ## Build & Run
@@ -41,6 +45,7 @@ crates/
 
 - Windows 10/11 (x64)
 - Rust toolchain (Edition 2024, `stable-x86_64-pc-windows-msvc`)
+- Visual Studio C++ Build Tools and the Windows SDK, including the resource compiler (`rc.exe`)
 
 ### Commands
 
@@ -67,12 +72,14 @@ By default, settings are stored as TOML at:
 
 ## Release Distributions & Packaging
 
-Pushing a version tag (`v*`, e.g. `git tag v0.1.0 && git push origin v0.1.0`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) on `windows-latest` to run `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, and publish all Windows x64 packages to GitHub Releases:
+Pushing a version tag (`v*`, e.g. `git tag v0.2.0 && git push origin v0.2.0`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) on `windows-latest` to run `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, and publish all Windows x64 packages to GitHub Releases:
 
 - **Portable ZIP** (`RustToys-<tag>-x64-portable.zip`) — Ready to extract and run with `portable.flag` included.
-- **MSI Installer** (`RustToys-<tag>-x64.msi`) — Built via `cargo-wix` ([`wix/main.wxs`](wix/main.wxs)) with Start Menu launch & uninstall shortcuts.
-- **EXE Installer** (`RustToys-<tag>-x64-setup.exe`) — Built via Inno Setup 6 ([`installer/rusttoys.iss`](installer/rusttoys.iss)) with Simplified Chinese & English wizard UI, custom install directory, optional desktop icon, and clean uninstall.
+- **MSI Installer** (`RustToys-<tag>-x64.msi`) — Machine-wide install built with [WiX 3.14.1](installer/build-msi.ps1). Windows Installer selects Simplified Chinese or falls back to English.
+- **EXE Installer** (`RustToys-<tag>-x64-setup.exe`) — [Inno Setup 6](installer/rusttoys.iss) with English and Simplified Chinese, per-user or machine-wide installation.
 - **Checksums** (`SHA256SUMS.txt`) — SHA-256 verification digests for all release assets.
+
+Both installers offer independent desktop and Start menu shortcuts, unchecked by default. For silent installations, use `DESKTOPSHORTCUT=1 STARTMENUSHORTCUT=1` with MSI or `/TASKS="desktopicon,startmenuicon"` with Inno Setup to create both. Use one installer format per installation.
 
 ## License
 

@@ -1,3 +1,4 @@
+import { I18n } from "i18n.slint";
 import { Palette } from "std-widgets.slint";
 
 export global Theme {
@@ -9,26 +10,26 @@ export global Theme {
     }
 
     in-out property <bool> motion: true;
-    in-out property <bool> transparency: true;
+    out property <length> nav-child-indent: 32px;
 
-    // In-window layers keep the software renderer independent of desktop composition.
-    out property <brush> backdrop: !transparency ? bg-chrome : dark
-        ? @linear-gradient(135deg, #293441, #202126 52%, #312933)
-        : @linear-gradient(135deg, #dbe9f8, #f3f4f7 52%, #efe2ef);
-    out property <color> content-layer: !transparency ? bg-chrome : dark ? #20202096 : #ffffff70;
-    out property <color> flyout-layer: !transparency ? bg-flyout : dark ? #2c2c2cfc : #fffffffc;
+    out property <string> font: I18n.en ? "Segoe UI Variable Text" : "Microsoft YaHei UI";
+    // YaHei UI has no intermediate semibold face. Avoid snapping to bold.
+    out property <int> heading-weight: I18n.en ? 600 : 500;
+    out property <length> caption: 12px;
+    out property <length> body: 14px;
+    out property <length> subtitle: 20px;
+    out property <length> title: 28px;
 
-    // Authentic Windows 11 Mica / WinUI 3 light & dark palette
     out property <color> bg-chrome: dark ? #202020 : #f3f3f3;
     out property <color> bg-canvas: dark ? #242424 : #f9f9f9;
-    out property <color> bg-card: dark ? #2d2d2d : #ffffff;
+    out property <color> bg-card: dark ? #2d2d2d : #fbfbfb;
     out property <color> bg-card-hover: dark ? #333333 : #f9f9f9;
     out property <color> bg-card-sub: dark ? #292929 : #fcfcfc;
-    out property <color> bg-flyout: dark ? #2c2c2c : #ffffff;
+    out property <color> bg-flyout: dark ? #2c2c2c : #fafafa;
     out property <color> bg-flyout-footer: dark ? #252525 : #f4f4f4;
-    out property <color> bg-nav-selected: dark ? #2d2d2d : #eaeaea;
-    out property <color> bg-nav-hover: dark ? #2a2a2a : #ededed;
-    out property <color> bg-input: dark ? #2d2d2d : #ffffff;
+    out property <color> bg-nav-selected: dark ? #393939 : #efefef;
+    out property <color> bg-nav-hover: dark ? #404040 : #e8e8e8;
+    out property <color> bg-input: dark ? #2d2d2d : #fbfbfb;
 
     out property <color> border-subtle: dark ? #383838 : #e6e6e6;
     out property <color> border-card: dark ? #3a3a3a : #e5e5e5;

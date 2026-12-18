@@ -82,6 +82,34 @@ pub fn set_window_topmost(hwnd: HWND, topmost: bool) -> bool {
     }
 }
 
+/// Physical corner radius for the visible DWM frame, excluding the resize margins.
+pub fn window_corner_radius(hwnd: HWND) -> f32 {
+    use windows::Win32::Graphics::Dwm::{
+        DWM_WINDOW_CORNER_PREFERENCE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+        DWMWCP_ROUNDSMALL,
+    };
+    unsafe {
+        let mut preference = DWM_WINDOW_CORNER_PREFERENCE::default();
+        if DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&raw mut preference).cast(),
+            std::mem::size_of_val(&preference) as u32,
+        )
+        .is_err()
+            || preference == DWMWCP_DONOTROUND
+        {
+            return 0.0;
+        }
+        let radius = if preference == DWMWCP_ROUNDSMALL {
+            4.0
+        } else {
+            8.0
+        };
+        radius * GetDpiForWindow(hwnd).max(96) as f32 / 96.0
+    }
+}
+
 /// Returns the true visible window bounds using DWMWA_EXTENDED_FRAME_BOUNDS
 /// (excluding invisible Win10/11 resize shadow margins), falling back to GetWindowRect.
 pub fn get_window_visible_rect(hwnd: HWND) -> Option<RECT> {
@@ -284,6 +312,112 @@ pub fn position_flyout_bottom_right(hwnd: HWND, logical_w: i32, logical_h: i32) 
             0,
             0,
             SWP_NOMOVE | SWP_NOSIZE,
+        );
+    }
+}
+
+fn centered_origin(parent: RECT, work: RECT, width: i32, height: i32) -> (i32, i32) {
+    let x = parent.left + (parent.right - parent.left - width) / 2;
+    let y = parent.top + (parent.bottom - parent.top - height) / 2;
+    (
+        x.clamp(work.left, (work.right - width).max(work.left)),
+        y.clamp(work.top, (work.bottom - height).max(work.top)),
+    )
+}
+
+pub fn center_dialog(dialog: HWND, owner: Option<HWND>) {
+    unsafe {
+        if IsZoomed(dialog).as_bool() {
+            return;
+        }
+        let parent = owner.and_then(get_window_visible_rect);
+        let mut point = POINT::default();
+        if let Some(rect) = parent {
+            point.x = (rect.left + rect.right) / 2;
+            point.y = (rect.top + rect.bottom) / 2;
+        } else {
+            let _ = GetCursorPos(&mut point);
+        }
+        let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return;
+        }
+        let mut rect = RECT::default();
+        if GetWindowRect(dialog, &mut rect).is_err() {
+            return;
+        }
+        let (x, y) = centered_origin(
+            parent.unwrap_or(info.rcWork),
+            info.rcWork,
+            rect.right - rect.left,
+            rect.bottom - rect.top,
+        );
+        let _ = SetWindowPos(
+            dialog,
+            None,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
+        );
+    }
+}
+
+#[test]
+fn center_handles_negative_monitor_coordinates_and_clipping() {
+    let work = RECT {
+        left: -1920,
+        top: 0,
+        right: 0,
+        bottom: 1040,
+    };
+    assert_eq!(centered_origin(work, work, 780, 540), (-1350, 250));
+    let parent = RECT {
+        left: -500,
+        top: 600,
+        right: 80,
+        bottom: 1100,
+    };
+    assert_eq!(centered_origin(parent, work, 780, 540), (-780, 500));
+}
+
+/// Physical work area and effective scale of the monitor containing the control.
+pub fn popup_monitor(anchor: POINT) -> (RECT, f32) {
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    unsafe {
+        let monitor = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let work = if GetMonitorInfoW(monitor, &mut info).as_bool() {
+            info.rcWork
+        } else {
+            get_work_area_rect()
+        };
+        let (mut dpi, mut dy) = (96, 96);
+        let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dy);
+        (work, dpi.max(96) as f32 / 96.0)
+    }
+}
+
+pub fn place_owned_popup(owner: HWND, menu: HWND, x: i32, y: i32) {
+    use windows::Win32::UI::WindowsAndMessaging::GWLP_HWNDPARENT;
+    unsafe {
+        SetWindowLongPtrW(menu, GWLP_HWNDPARENT, owner.0 as isize);
+        let _ = SetWindowPos(
+            menu,
+            None,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
         );
     }
 }

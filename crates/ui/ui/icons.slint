@@ -58,15 +58,13 @@ export component IconChevronDown inherits Rectangle {
     in property <bool> expanded: false;
     width: 14px;
     height: 14px;
-    Path {
-        width: 14px;
-        height: 14px;
-        viewbox-width: 14;
-        viewbox-height: 14;
-        stroke: root.stroke-color;
-        stroke-width: 1.35px;
-        fill: transparent;
-        commands: root.expanded ? "M 2.25 9.25 L 7 4.5 L 11.75 9.25" : "M 2.25 4.75 L 7 9.5 L 11.75 4.75";
+    Text {
+        text: root.expanded ? "\u{e70e}" : "\u{e70d}";
+        font-family: "Segoe Fluent Icons";
+        font-size: 10px;
+        color: root.stroke-color;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 }
 

@@ -105,7 +105,7 @@ unsafe extern "system" fn win_event_callback(
                 if is_window_valid(hwnd) && is_window_visible(hwnd) && !is_window_minimized(hwnd) {
                     if let Some(rect) = get_window_visible_rect(hwnd) {
                         unsafe {
-                            update_border_visual(overlay, rect, style);
+                            update_border_visual(overlay, hwnd, rect, style);
                         }
                     }
                 } else {
@@ -161,9 +161,11 @@ unsafe fn create_border_window() -> Option<HWND> {
 
 /// Renders an anti-aliased rounded rectangular border directly into a 32-bit premultiplied BGRA DIB
 /// and commits it via `UpdateLayeredWindow` (zero GPU context, < 1ms per update).
-unsafe fn update_border_visual(overlay: HWND, target_rect: RECT, style: BorderStyle) {
+unsafe fn update_border_visual(overlay: HWND, target: HWND, target_rect: RECT, style: BorderStyle) {
     let thickness = style.thickness.clamp(1, 20) as i32;
-    let pad = thickness;
+    // Overlap the one-pixel DWM outline. Maximized windows have no room outside.
+    let maximized = unsafe { windows::Win32::UI::WindowsAndMessaging::IsZoomed(target).as_bool() };
+    let pad = if maximized { 0 } else { thickness - 1 };
     let left = target_rect.left - pad;
     let top = target_rect.top - pad;
     let width = (target_rect.right - target_rect.left) + pad * 2;
@@ -172,7 +174,16 @@ unsafe fn update_border_visual(overlay: HWND, target_rect: RECT, style: BorderSt
         return;
     }
 
-    let radius: f32 = if style.round_corners { 10.0 } else { 0.0 };
+    let frame_radius = if style.round_corners && !maximized {
+        rusttoys_winapi::window::window_corner_radius(target)
+    } else {
+        0.0
+    };
+    let radius = if frame_radius > 0.0 {
+        (frame_radius + pad as f32).min(width.min(height) as f32 / 2.0)
+    } else {
+        0.0
+    };
     let t = thickness as f32;
     let w_f = width as f32;
     let h_f = height as f32;
@@ -287,11 +298,12 @@ fn render_rounded_border_pixels(
     let h = height as usize;
     let cx = width as f32 * 0.5;
     let cy = height as f32 * 0.5;
-    let outer_bx = cx - 0.5;
-    let outer_by = cy - 0.5;
+    let outer_bx = cx;
+    let outer_by = cy;
     let inner_bx = (outer_bx - thickness).max(0.0);
     let inner_by = (outer_by - thickness).max(0.0);
-    let inner_r = (radius - thickness * 0.6).max(0.0);
+    // Concentric arcs keep the stroke equally thick along the diagonal.
+    let inner_r = (radius - thickness).max(0.0);
     let max_alpha = 255.0 * (opacity_pct as f32 / 100.0);
 
     // Fast path: only iterate pixels within the border band (skip interior empty space!)
@@ -500,7 +512,7 @@ unsafe fn handle_cmd(cmd: BorderCmd, state_arc: &Arc<Mutex<BorderState>>) {
                 if let Some(ov) = unsafe { create_border_window() } {
                     if let Some(rect) = get_window_visible_rect(target) {
                         unsafe {
-                            update_border_visual(ov, rect, style);
+                            update_border_visual(ov, target, rect, style);
                         }
                     }
                     ov.0 as isize
@@ -580,7 +592,7 @@ unsafe fn handle_cmd(cmd: BorderCmd, state_arc: &Arc<Mutex<BorderState>>) {
                         && let Some(rect) = get_window_visible_rect(target)
                     {
                         unsafe {
-                            update_border_visual(ov, rect, new_style);
+                            update_border_visual(ov, target, rect, new_style);
                         }
                     }
                 } else if current_ov != 0 {
@@ -590,6 +602,35 @@ unsafe fn handle_cmd(cmd: BorderCmd, state_arc: &Arc<Mutex<BorderState>>) {
                     guard.pinned.insert(target_raw, 0);
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod border_tests {
+    use super::*;
+
+    #[test]
+    fn stroke_follows_the_same_corner_at_multiple_thicknesses() {
+        for t in [1, 3, 8, 16] {
+            let pad = t - 1;
+            let size = 80 + 2 * pad;
+            let mut pixels = vec![0; size * size];
+            render_rounded_border_pixels(
+                &mut pixels,
+                size as i32,
+                size as i32,
+                t as f32,
+                (10 + pad) as f32,
+                RgbColor::new(50, 80, 120),
+                100,
+            );
+            let alpha = |x: usize, y: usize| pixels[y * size + x] >> 24;
+            assert_eq!(alpha(0, 0), 0);
+            assert_eq!(alpha(size / 2, pad), 255);
+            assert_eq!(alpha(size / 2, pad + 1), 0);
+            assert!(alpha(pad + 3, pad + 3) > 100);
+            assert_eq!(alpha(pad + 5, pad + 5), 0);
         }
     }
 }

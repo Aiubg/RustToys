@@ -8,7 +8,8 @@ import { ColorFormatRow, HistorySwatch, ShadeItem } from "types.slint";
 export component ColorEditorWindow inherits Window {
     title: I18n.mod-cp;
     icon: @image-url("../assets/icons/color_picker.png");
-    default-font-family: "Microsoft YaHei UI";
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
     no-frame: true;
     width: 416px;
     height: 368px;
@@ -70,7 +71,7 @@ export component ColorEditorWindow inherits Window {
                 Text {
                     text: I18n.mod-cp;
                     color: Theme.text-primary;
-                    font-size: 12px;
+                    font-size: Theme.caption;
                     vertical-alignment: center;
                 }
             }
@@ -258,7 +259,7 @@ export component ColorEditorWindow inherits Window {
                                 Text {
                                     text: row.value;
                                     color: Theme.text-secondary;
-                                    font-size: 14px;
+                                    font-size: Theme.body;
                                     vertical-alignment: center;
                                 }
                             }
