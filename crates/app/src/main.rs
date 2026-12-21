@@ -2,37 +2,49 @@
 
 mod border_picker;
 mod combo;
+mod crop_and_lock;
+mod hotkey_dialog;
 mod ruler;
+mod shortcut_guide;
 mod tray;
+mod utilities;
 
 use crossbeam_channel::{Sender, unbounded};
+use hotkey_dialog::hotkey_to_key_model;
 use parking_lot::RwLock;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use rusttoys_always_on_top::AlwaysOnTopModule;
 use rusttoys_color_picker::ColorPickerModule;
 use rusttoys_core::{
-    AppConfig, AppEvent, ColorFormat, ColorPickerActivation, HotkeySpec, LanguagePreference,
-    Modifiers, ModuleId, ModuleRegistry, PowerModule, RgbColor, ThemePreference,
+    AppConfig, AppEvent, AwakeMode, ColorFormat, ColorPickerActivation, FindMyMouseActivation,
+    HighlightMode, HotkeySpec, LanguagePreference, ModuleId, PowerModule, RgbColor,
+    ShortcutGuideHoldAction, ShortcutGuidePosition, ThemePreference,
 };
 use rusttoys_ui::{
     ColorEditorWindow, ColorFormatRow, ConflictGroupItem, ConflictModuleEntry, ConflictsWindow,
     HistorySwatch, I18n, MainWindow, SearchHit, ShadeItem, Theme, TrayFlyoutWindow,
 };
 use rusttoys_winapi::autostart::{is_autostart_enabled, set_autostart};
+use rusttoys_winapi::awake::AwakeController;
 use rusttoys_winapi::clipboard::copy_text_to_clipboard;
+use rusttoys_winapi::crop_and_lock::CropThumbnailManager;
 use rusttoys_winapi::hotkey::{
-    HotkeyManager, RecorderEvent, clear_recorder_held_mods, feed_recorder_vk,
-    is_known_windows_system_hotkey, probe_system_hotkey_conflict, start_hotkey_recording,
-    stop_hotkey_recording,
+    HotkeyManager, is_known_windows_system_hotkey, stop_hotkey_recording,
 };
 use rusttoys_winapi::instance::SingleInstanceGuard;
-use rusttoys_winapi::theme::{is_system_chinese, is_system_dark_mode, set_window_rounded_corners};
-use rusttoys_winapi::window::{
-    SystemMenuAction, enable_per_monitor_dpi_awareness, open_external_url,
-    position_flyout_bottom_right, position_window_near_point, show_window_system_menu,
+use rusttoys_winapi::mouse_utils::MouseUtilitiesEngine;
+use rusttoys_winapi::shortcut_guide::{KeyboardGestures, TaskbarBadgesOverlay};
+use rusttoys_winapi::show_error;
+use rusttoys_winapi::theme::{
+    animations_enabled, is_system_chinese, is_system_dark_mode, set_window_dark_titlebar,
+    set_window_rounded_corners, system_accent_palette,
 };
-use slint::winit_030::winit::event::{ElementState, WindowEvent};
-use slint::winit_030::winit::keyboard::{KeyCode, PhysicalKey};
+use rusttoys_winapi::window::{
+    SystemMenuAction, bring_window_to_front, center_dialog, enable_per_monitor_dpi_awareness,
+    is_window_maximized, open_external_url, position_flyout_bottom_right,
+    position_window_near_point, show_window_system_menu,
+};
+use slint::winit_030::winit::event::WindowEvent;
 use slint::winit_030::winit::platform::windows::{
     CornerPreference, WindowAttributesExtWindows, WindowExtWindows,
 };
@@ -46,58 +58,101 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 
-const FLYOUT_W: i32 = 388;
-const FLYOUT_H: i32 = 468;
+const FLYOUT_W: i32 = 386;
+const FLYOUT_H: i32 = 508;
 const COLOR_EDITOR_W: i32 = 416;
 const COLOR_EDITOR_H: i32 = 368;
 const WIN_SHORTCUTS_DOCS_URL: &str = "https://support.microsoft.com/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec";
 
 thread_local! {
     static FLYOUT_LAST_CLOSED: Cell<Option<Instant>> = const { Cell::new(None) };
-    static UI_MAIN_SLOT: RefCell<Option<Rc<RefCell<Option<MainWindow>>>>> = const { RefCell::new(None) };
-    static UI_EDITOR_SLOT: RefCell<Option<Rc<RefCell<Option<ColorEditorWindow>>>>> = const { RefCell::new(None) };
-    static UI_FLYOUT_SLOT: RefCell<Option<Rc<RefCell<Option<TrayFlyoutWindow>>>>> = const { RefCell::new(None) };
-    static UI_CONFLICTS_SLOT: RefCell<Option<Rc<RefCell<Option<ConflictsWindow>>>>> = const { RefCell::new(None) };
-    static UI_TRAY_HANDLE: RefCell<Option<Rc<tray::TrayHandle>>> = const { RefCell::new(None) };
+    static UI_MAIN_SLOT: Rc<RefCell<Option<MainWindow>>> = Rc::default();
+    static UI_EDITOR_SLOT: Rc<RefCell<Option<ColorEditorWindow>>> = Rc::default();
+    static UI_FLYOUT_SLOT: Rc<RefCell<Option<TrayFlyoutWindow>>> = Rc::default();
+    static UI_CONFLICTS_SLOT: Rc<RefCell<Option<ConflictsWindow>>> = Rc::default();
+    static UI_TRAY_HANDLE: RefCell<Option<tray::TrayHandle>> = const { RefCell::new(None) };
 }
 
 #[derive(Debug, Clone)]
 struct DetectedConflictGroup {
     hotkey: HotkeySpec,
     ignored: bool,
-    /// Module indices: 0 = Window Pinner (Always on Top), 1 = Color Picker, 2 = Screen Ruler.
+    /// Indices into module_hotkeys, also used by the recorder and settings navigation.
     modules: Vec<i32>,
     has_system_conflict: bool,
 }
 
-fn encode_hotkey_id(spec: &HotkeySpec) -> String {
-    let m = spec.modifiers;
-    format!(
-        "{}:{}:{}:{}:{}",
-        u8::from(m.win),
-        u8::from(m.ctrl),
-        u8::from(m.alt),
-        u8::from(m.shift),
-        spec.vk
-    )
+fn module_hotkeys(cfg: &AppConfig) -> [(ModuleId, bool, &HotkeySpec); 7] {
+    let aot = &cfg.always_on_top;
+    let cp = &cfg.color_picker;
+    let ruler = &cfg.screen_ruler;
+    let sg = &cfg.shortcut_guide;
+    let crop = &cfg.crop_and_lock;
+    let m = &cfg.mouse_utilities;
+    [
+        (ModuleId::AlwaysOnTop, aot.enabled, &aot.hotkey),
+        (ModuleId::ColorPicker, cp.enabled, &cp.hotkey),
+        (ModuleId::ScreenRuler, ruler.enabled, &ruler.hotkey),
+        (ModuleId::ShortcutGuide, sg.enabled, &sg.hotkey),
+        (ModuleId::CropAndLock, crop.enabled, &crop.hotkey),
+        (
+            ModuleId::MouseHighlighter,
+            m.highlighter_enabled,
+            &m.highlighter_hotkey,
+        ),
+        (
+            ModuleId::MouseCrosshairs,
+            m.crosshairs_enabled,
+            &m.crosshairs_hotkey,
+        ),
+    ]
 }
 
-fn decode_hotkey_id(id: &str) -> Option<HotkeySpec> {
-    let mut parts = id.split(':');
-    let win = parts.next()?.parse::<u8>().ok()? != 0;
-    let ctrl = parts.next()?.parse::<u8>().ok()? != 0;
-    let alt = parts.next()?.parse::<u8>().ok()? != 0;
-    let shift = parts.next()?.parse::<u8>().ok()? != 0;
-    let vk = parts.next()?.parse::<u32>().ok()?;
-    Some(HotkeySpec::new(Modifiers::new(win, ctrl, alt, shift), vk))
+fn module_name(index: i32) -> (&'static str, &'static str) {
+    match index {
+        0 => ("Window Pinner", "窗口置顶器"),
+        1 => ("Color Picker", "颜色选取器"),
+        2 => ("Screen Ruler", "屏幕标尺"),
+        3 => ("Shortcut Guide", "快捷键指南"),
+        4 => ("Crop And Lock", "窗口裁剪器"),
+        5 => ("Mouse Highlighter", "鼠标荧光笔"),
+        6 => ("Mouse Pointer Crosshairs", "鼠标指针十字准星"),
+        _ => unreachable!("unknown module index"),
+    }
 }
 
-struct SharedAppState {
+fn module_page(index: i32) -> i32 {
+    match index {
+        0..=3 => 2 + index,
+        4 => 7,
+        5..=6 => 8,
+        _ => unreachable!("unknown module index {index}"),
+    }
+}
+
+fn hide_window(window: &impl ComponentHandle) {
+    if let Err(error) = window.hide() {
+        show_error(error);
+    }
+}
+
+fn close_window(slot: &RefCell<Option<impl ComponentHandle>>) {
+    if let Some(window) = slot.take() {
+        hide_window(&window);
+    }
+}
+
+pub(crate) struct SharedAppState {
     config: RwLock<AppConfig>,
     config_path: PathBuf,
     aot: Arc<AlwaysOnTopModule>,
     color_picker: Arc<ColorPickerModule>,
+    awake: AwakeController,
+    crop_and_lock: CropThumbnailManager,
+    mouse_utils: Arc<MouseUtilitiesEngine>,
     hotkeys: HotkeyManager,
+    gestures: KeyboardGestures,
+    taskbar_badges: TaskbarBadgesOverlay,
     event_tx: Sender<AppEvent>,
 }
 
@@ -110,7 +165,7 @@ impl SharedAppState {
         }
     }
 
-    fn resolve_english(&self) -> bool {
+    pub(crate) fn resolve_english(&self) -> bool {
         match self.config.read().general.language {
             LanguagePreference::System => !is_system_chinese(),
             LanguagePreference::ZhCn => false,
@@ -122,32 +177,23 @@ impl SharedAppState {
         let cfg = self.config.read();
         let failed = self.hotkeys.failed_modules();
 
-        let mut entries: Vec<(i32, ModuleId, HotkeySpec)> = Vec::new();
-        if cfg.always_on_top.enabled && !cfg.always_on_top.hotkey.modifiers.is_empty() {
-            entries.push((0, ModuleId::AlwaysOnTop, cfg.always_on_top.hotkey.clone()));
-        }
-        if cfg.color_picker.enabled && !cfg.color_picker.hotkey.modifiers.is_empty() {
-            entries.push((1, ModuleId::ColorPicker, cfg.color_picker.hotkey.clone()));
-        }
-
-        if cfg.screen_ruler.enabled && !cfg.screen_ruler.hotkey.modifiers.is_empty() {
-            entries.push((2, ModuleId::ScreenRuler, cfg.screen_ruler.hotkey.clone()));
-        }
-
         let mut grouped: Vec<(HotkeySpec, Vec<(i32, ModuleId)>)> = Vec::new();
-        for (idx, mid, spec) in entries {
-            if let Some((_, list)) = grouped.iter_mut().find(|(k, _)| *k == spec) {
-                list.push((idx, mid));
+        for (idx, (mid, enabled, spec)) in module_hotkeys(&cfg).into_iter().enumerate() {
+            if !enabled || spec.modifiers.is_empty() {
+                continue;
+            }
+            let entry = (idx as i32, mid);
+            if let Some((_, list)) = grouped.iter_mut().find(|(k, _)| k == spec) {
+                list.push(entry);
             } else {
-                grouped.push((spec, vec![(idx, mid)]));
+                grouped.push((spec.clone(), vec![entry]));
             }
         }
 
         let mut conflicts = Vec::new();
         for (spec, mods) in grouped {
             let internal_conflict = mods.len() > 1;
-            // If the first module in this group failed OS RegisterHotKey, the OS or another app owns it.
-            let first_failed_os = mods.first().is_some_and(|(_, mid)| failed.contains(mid));
+            let first_failed_os = failed.contains(&mods[0].1);
             let has_system_conflict = is_known_windows_system_hotkey(&spec) || first_failed_os;
 
             if internal_conflict || has_system_conflict {
@@ -170,66 +216,157 @@ impl SharedAppState {
             .count() as i32
     }
 
-    fn sync_hotkeys(&self) {
+    pub(crate) fn sync_hotkeys(&self) {
         let cfg = self.config.read();
-        let mut active = Vec::new();
-        if cfg.always_on_top.enabled {
-            active.push((ModuleId::AlwaysOnTop, cfg.always_on_top.hotkey.clone()));
-        }
-        if cfg.color_picker.enabled {
-            active.push((ModuleId::ColorPicker, cfg.color_picker.hotkey.clone()));
-        }
-        if cfg.screen_ruler.enabled {
-            active.push((ModuleId::ScreenRuler, cfg.screen_ruler.hotkey.clone()));
-        }
+        let active = module_hotkeys(&cfg)
+            .into_iter()
+            .filter(|(_, enabled, _)| *enabled)
+            .map(|(id, _, spec)| (id, spec.clone()))
+            .collect();
         drop(cfg);
         self.hotkeys.update_hotkeys_sync(active);
     }
 
-    fn save_and_apply(&self, new_cfg: AppConfig) {
-        let _ = new_cfg.save(&self.config_path);
-        let _ = set_autostart(new_cfg.general.run_at_startup);
-        self.aot.apply_config(&new_cfg);
-        self.color_picker.apply_config(&new_cfg);
+    fn sync_gestures(&self, cfg: &AppConfig) {
+        self.mouse_utils.apply_config(&cfg.mouse_utilities);
+        self.gestures.update_config(
+            &cfg.shortcut_guide,
+            cfg.mouse_utilities.find_my_mouse_enabled,
+        );
+    }
+
+    fn persist(&self, cfg: &AppConfig) -> std::io::Result<()> {
+        cfg.save(&self.config_path)?;
+        let previous = self.config.read();
+        if cfg.general.run_at_startup != previous.general.run_at_startup
+            && let Err(error) = set_autostart(cfg.general.run_at_startup)
+        {
+            previous.save(&self.config_path)?;
+            return Err(std::io::Error::new(
+                error.kind(),
+                format!("Windows Run: {error}"),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn save_and_apply(self: &Arc<Self>, new_cfg: AppConfig) {
+        if let Err(error) = self.persist(&new_cfg) {
+            // Discard live color previews and restore the controls to the committed values.
+            let current = self.config.read();
+            self.aot.apply_config(&current);
+            self.mouse_utils.apply_config(&current.mouse_utilities);
+            drop(current);
+            self.sync_hotkeys();
+            sync_all_windows_appearance_and_state(self);
+            show_error(format!("{}\n{error}", self.config_path.display()));
+            return;
+        }
+        let old = self.config.read();
+        if old.always_on_top != new_cfg.always_on_top {
+            self.aot.apply_config(&new_cfg);
+        }
+        if old.color_picker != new_cfg.color_picker {
+            self.color_picker.apply_config(&new_cfg);
+        }
+        if old.awake != new_cfg.awake {
+            self.awake.apply(&new_cfg.awake);
+        }
+        if old.mouse_utilities != new_cfg.mouse_utilities
+            || old.shortcut_guide != new_cfg.shortcut_guide
+        {
+            self.sync_gestures(&new_cfg);
+        }
+        let update_keys = module_hotkeys(&old) != module_hotkeys(&new_cfg);
+        drop(old);
         *self.config.write() = new_cfg;
-        self.sync_hotkeys();
+        if update_keys {
+            self.sync_hotkeys();
+        }
     }
 }
 
-fn apply_theme(theme: Theme<'_>, dark: bool) {
+pub(crate) fn apply_theme(theme: Theme<'_>, dark: bool) {
     theme.invoke_apply_dark(dark);
-    theme.set_motion(rusttoys_winapi::theme::animations_enabled());
+    let accent = system_accent_palette();
+    theme.invoke_apply_accent(
+        rgb_to_slint(accent.light_accent),
+        rgb_to_slint(accent.light_hover),
+        rgb_to_slint(accent.dark_accent),
+        rgb_to_slint(accent.dark_hover),
+    );
+    theme.set_motion(animations_enabled());
+}
+
+pub(crate) fn sync_window_dark_frame(window: &slint::Window, dark: bool) {
+    if let Some(hwnd) = slint_hwnd(window) {
+        set_window_dark_titlebar(hwnd, dark);
+    }
+}
+
+fn drag_window(window: &slint::Window) {
+    let _ = window.with_winit_window(|ww| {
+        let _ = ww.drag_window();
+    });
+}
+
+fn resize_window(window: &slint::Window, dir_code: i32) {
+    let dir = match dir_code {
+        0 => ResizeDirection::West,
+        1 => ResizeDirection::East,
+        2 => ResizeDirection::North,
+        3 => ResizeDirection::South,
+        4 => ResizeDirection::NorthWest,
+        5 => ResizeDirection::NorthEast,
+        6 => ResizeDirection::SouthWest,
+        _ => ResizeDirection::SouthEast,
+    };
+    let _ = window.with_winit_window(|ww| {
+        let _ = ww.drag_resize_window(dir);
+    });
 }
 
 fn set_utilities_sort(state: &Arc<SharedAppState>, by_status: bool) {
-    {
-        let mut cfg = state.config.write();
-        cfg.general.utilities_sort_by_status = by_status;
-        let _ = cfg.save(&state.config_path);
-    }
+    let mut cfg = state.config.read().clone();
+    cfg.general.utilities_sort_by_status = by_status;
+    state.save_and_apply(cfg);
     sync_all_windows_appearance_and_state(state);
 }
 
-fn sync_tray_utilities(state: &SharedAppState) {
+fn notify_module_changed(main: &MainWindow, state: &Arc<SharedAppState>) {
+    shortcut_guide::sync_if_open(state);
     UI_FLYOUT_SLOT.with(|c| {
-        if let Some(slot) = c.borrow().as_ref()
-            && let Some(win) = slot.borrow().as_ref()
-        {
+        if let Some(win) = c.borrow().as_ref() {
             populate_utilities(win, state);
+        }
+    });
+    main.set_utilities(utilities::model(
+        &state.config.read(),
+        main.global::<I18n>().get_en(),
+    ));
+    main.set_conflict_count(state.count_hotkey_conflicts());
+    UI_CONFLICTS_SLOT.with(|c| {
+        if let Some(cw) = c.borrow().as_ref() {
+            populate_conflicts_window(cw, state);
         }
     });
 }
 
 fn populate_utilities(win: &TrayFlyoutWindow, state: &SharedAppState) {
+    let en = state.resolve_english();
     let cfg = state.config.read();
     win.set_sort_by_status(cfg.general.utilities_sort_by_status);
-    win.set_aot_enabled(cfg.always_on_top.enabled);
+    win.set_utilities(utilities::model(&cfg, en));
     win.set_cp_enabled(cfg.color_picker.enabled);
     win.set_ruler_enabled(cfg.screen_ruler.enabled);
+    win.set_sg_enabled(cfg.shortcut_guide.enabled);
+    win.set_crop_enabled(cfg.crop_and_lock.enabled);
 }
 
-fn sync_all_windows_appearance_and_state(state: &Arc<SharedAppState>) {
+pub(crate) fn sync_all_windows_appearance_and_state(state: &Arc<SharedAppState>) {
+    shortcut_guide::sync_if_open(state);
     let dark = state.resolve_dark_theme();
+    state.crop_and_lock.sync_theme(dark);
     let en = state.resolve_english();
 
     UI_TRAY_HANDLE.with(|c| {
@@ -239,42 +376,36 @@ fn sync_all_windows_appearance_and_state(state: &Arc<SharedAppState>) {
     });
 
     UI_MAIN_SLOT.with(|c| {
-        if let Some(slot) = c.borrow().as_ref()
-            && let Some(w) = slot.borrow().as_ref()
-        {
+        if let Some(w) = c.borrow().as_ref() {
             populate_main_window(w, state);
         }
     });
 
     UI_CONFLICTS_SLOT.with(|c| {
-        if let Some(slot) = c.borrow().as_ref()
-            && let Some(w) = slot.borrow().as_ref()
-        {
+        if let Some(w) = c.borrow().as_ref() {
             populate_conflicts_window(w, state);
         }
     });
 
     UI_FLYOUT_SLOT.with(|c| {
-        if let Some(slot) = c.borrow().as_ref()
-            && let Some(w) = slot.borrow().as_ref()
-        {
+        if let Some(w) = c.borrow().as_ref() {
             populate_utilities(w, state);
             apply_theme(w.global::<Theme>(), dark);
+            sync_window_dark_frame(w.window(), dark);
             w.global::<I18n>().set_en(en);
         }
     });
 
     UI_EDITOR_SLOT.with(|c| {
-        if let Some(slot) = c.borrow().as_ref()
-            && let Some(w) = slot.borrow().as_ref()
-        {
+        if let Some(w) = c.borrow().as_ref() {
             apply_theme(w.global::<Theme>(), dark);
+            sync_window_dark_frame(w.window(), dark);
             w.global::<I18n>().set_en(en);
         }
     });
 }
 
-fn slint_hwnd(window: &slint::Window) -> Option<HWND> {
+pub(crate) fn slint_hwnd(window: &slint::Window) -> Option<HWND> {
     let wh = window.window_handle();
     if let Ok(handle) = wh.window_handle()
         && let RawWindowHandle::Win32(h) = handle.as_raw()
@@ -284,7 +415,7 @@ fn slint_hwnd(window: &slint::Window) -> Option<HWND> {
     None
 }
 
-fn apply_win11_chrome(window: &slint::Window, focus: bool) {
+pub(crate) fn apply_win11_chrome(window: &slint::Window, focus: bool) {
     let _ = window.with_winit_window(|ww| {
         ww.set_corner_preference(CornerPreference::Round);
         ww.set_undecorated_shadow(true);
@@ -297,219 +428,14 @@ fn apply_win11_chrome(window: &slint::Window, focus: bool) {
     }
 }
 
-fn winit_keycode_to_vk(code: KeyCode) -> Option<u32> {
-    Some(match code {
-        KeyCode::SuperLeft => 0x5B,
-        KeyCode::SuperRight => 0x5C,
-        KeyCode::ControlLeft => 0xA2,
-        KeyCode::ControlRight => 0xA3,
-        KeyCode::AltLeft => 0xA4,
-        KeyCode::AltRight => 0xA5,
-        KeyCode::ShiftLeft => 0xA0,
-        KeyCode::ShiftRight => 0xA1,
-        KeyCode::KeyA => 0x41,
-        KeyCode::KeyB => 0x42,
-        KeyCode::KeyC => 0x43,
-        KeyCode::KeyD => 0x44,
-        KeyCode::KeyE => 0x45,
-        KeyCode::KeyF => 0x46,
-        KeyCode::KeyG => 0x47,
-        KeyCode::KeyH => 0x48,
-        KeyCode::KeyI => 0x49,
-        KeyCode::KeyJ => 0x4A,
-        KeyCode::KeyK => 0x4B,
-        KeyCode::KeyL => 0x4C,
-        KeyCode::KeyM => 0x4D,
-        KeyCode::KeyN => 0x4E,
-        KeyCode::KeyO => 0x4F,
-        KeyCode::KeyP => 0x50,
-        KeyCode::KeyQ => 0x51,
-        KeyCode::KeyR => 0x52,
-        KeyCode::KeyS => 0x53,
-        KeyCode::KeyT => 0x54,
-        KeyCode::KeyU => 0x55,
-        KeyCode::KeyV => 0x56,
-        KeyCode::KeyW => 0x57,
-        KeyCode::KeyX => 0x58,
-        KeyCode::KeyY => 0x59,
-        KeyCode::KeyZ => 0x5A,
-        KeyCode::Digit0 => 0x30,
-        KeyCode::Digit1 => 0x31,
-        KeyCode::Digit2 => 0x32,
-        KeyCode::Digit3 => 0x33,
-        KeyCode::Digit4 => 0x34,
-        KeyCode::Digit5 => 0x35,
-        KeyCode::Digit6 => 0x36,
-        KeyCode::Digit7 => 0x37,
-        KeyCode::Digit8 => 0x38,
-        KeyCode::Digit9 => 0x39,
-        KeyCode::Numpad0 => 0x60,
-        KeyCode::Numpad1 => 0x61,
-        KeyCode::Numpad2 => 0x62,
-        KeyCode::Numpad3 => 0x63,
-        KeyCode::Numpad4 => 0x64,
-        KeyCode::Numpad5 => 0x65,
-        KeyCode::Numpad6 => 0x66,
-        KeyCode::Numpad7 => 0x67,
-        KeyCode::Numpad8 => 0x68,
-        KeyCode::Numpad9 => 0x69,
-        KeyCode::F1 => 0x70,
-        KeyCode::F2 => 0x71,
-        KeyCode::F3 => 0x72,
-        KeyCode::F4 => 0x73,
-        KeyCode::F5 => 0x74,
-        KeyCode::F6 => 0x75,
-        KeyCode::F7 => 0x76,
-        KeyCode::F8 => 0x77,
-        KeyCode::F9 => 0x78,
-        KeyCode::F10 => 0x79,
-        KeyCode::F11 => 0x7A,
-        KeyCode::F12 => 0x7B,
-        KeyCode::Space => 0x20,
-        KeyCode::Tab => 0x09,
-        KeyCode::Escape => 0x1B,
-        KeyCode::Backspace => 0x08,
-        KeyCode::Delete => 0x2E,
-        KeyCode::Insert => 0x2D,
-        KeyCode::Home => 0x24,
-        KeyCode::End => 0x23,
-        KeyCode::PageUp => 0x21,
-        KeyCode::PageDown => 0x22,
-        KeyCode::ArrowLeft => 0x25,
-        KeyCode::ArrowUp => 0x26,
-        KeyCode::ArrowRight => 0x27,
-        KeyCode::ArrowDown => 0x28,
-        KeyCode::Backquote => 0xC0,
-        KeyCode::Minus => 0xBD,
-        KeyCode::Equal => 0xBB,
-        KeyCode::BracketLeft => 0xDB,
-        KeyCode::BracketRight => 0xDD,
-        KeyCode::Backslash => 0xDC,
-        KeyCode::Semicolon => 0xBA,
-        KeyCode::Quote => 0xDE,
-        KeyCode::Comma => 0xBC,
-        KeyCode::Period => 0xBE,
-        KeyCode::Slash => 0xBF,
-        _ => return None,
-    })
-}
-
-fn hotkey_to_key_model(mods: Modifiers, vk: u32) -> ModelRc<SharedString> {
-    let mut parts: Vec<SharedString> = Vec::with_capacity(5);
-    if mods.win {
-        parts.push(SharedString::from("Win"));
-    }
-    if mods.ctrl {
-        parts.push(SharedString::from("Ctrl"));
-    }
-    if mods.alt {
-        parts.push(SharedString::from("Alt"));
-    }
-    if mods.shift {
-        parts.push(SharedString::from("Shift"));
-    }
-    if vk != 0 {
-        parts.push(SharedString::from(rusttoys_core::config::vk_to_name(vk)));
-    }
-    ModelRc::new(VecModel::from(parts))
-}
-
-fn default_hotkey_for_target(target: i32) -> HotkeySpec {
-    if target == 2 {
-        rusttoys_core::ScreenRulerSettings::default().hotkey
-    } else if target == 0 {
-        HotkeySpec::new(Modifiers::new(true, true, false, false), 0x54) // Win+Ctrl+T
-    } else {
-        HotkeySpec::new(Modifiers::new(true, false, false, true), 0x43) // Win+Shift+C
-    }
-}
-
-fn evaluate_hotkey_candidate(
-    state: &SharedAppState,
-    target: i32,
-    spec: &HotkeySpec,
-) -> (bool, String) {
-    let en = state.resolve_english();
-    if spec.modifiers.is_empty() {
-        return (
-            false,
-            if en {
-                "Shortcuts must start with the Windows key, Ctrl, Alt, or Shift.".to_string()
-            } else {
-                "快捷方式应以 Windows 键、Ctrl、Alt 或 Shift 开头。".to_string()
-            },
-        );
-    }
-
-    let cfg = state.config.read();
-    if target != 1 && cfg.color_picker.hotkey == *spec {
-        return (
-            true,
-            if en {
-                "This shortcut is already assigned to Color Picker.".to_string()
-            } else {
-                "此快捷方式已分配给“颜色选取器”。".to_string()
-            },
-        );
-    }
-    if target != 0 && cfg.always_on_top.hotkey == *spec {
-        return (
-            true,
-            if en {
-                "This shortcut is already assigned to Window Pinner.".to_string()
-            } else {
-                "此快捷方式已分配给“窗口置顶器”。".to_string()
-            },
-        );
-    }
-    if target != 2 && cfg.screen_ruler.hotkey == *spec {
-        return (
-            true,
-            if en {
-                "This shortcut is already assigned to Screen Ruler."
-            } else {
-                "此快捷方式已分配给“屏幕标尺”。"
-            }
-            .into(),
-        );
-    }
-    drop(cfg);
-
-    if let Some(conflict_msg) = probe_system_hotkey_conflict(spec, en) {
-        return (true, conflict_msg.to_string());
-    }
-
-    (true, String::new())
-}
-
-#[derive(Default)]
-struct HotkeyDialogState {
-    target: i32,
-    candidate: Option<HotkeySpec>,
-}
-
 fn default_format_to_idx(fmt: ColorFormat) -> i32 {
-    match fmt {
-        ColorFormat::Hex => 0,
-        ColorFormat::Rgb => 1,
-        ColorFormat::Hsl => 2,
-        ColorFormat::Hsv => 3,
-        ColorFormat::Cmyk => 4,
-        _ => 0,
-    }
+    ColorFormat::ALL
+        .iter()
+        .position(|&f| f == fmt)
+        .expect("unsupported editor format") as i32
 }
 
-fn idx_to_default_format(idx: i32) -> ColorFormat {
-    match idx {
-        1 => ColorFormat::Rgb,
-        2 => ColorFormat::Hsl,
-        3 => ColorFormat::Hsv,
-        4 => ColorFormat::Cmyk,
-        _ => ColorFormat::Hex,
-    }
-}
-
-fn rgb_to_slint(c: RgbColor) -> Color {
+pub(crate) fn rgb_to_slint(c: RgbColor) -> Color {
     Color::from_rgb_u8(c.r, c.g, c.b)
 }
 
@@ -633,6 +559,94 @@ fn search_settings(query: &str, is_en: bool) -> ModelRc<SearchHit> {
             4,
         ),
         (
+            "快捷键指南",
+            "Shortcut Guide",
+            "快捷键指南",
+            "Shortcut Guide",
+            "启用 快捷方式 搜索 固定 enable shortcuts search pin",
+            5,
+        ),
+        (
+            "激活快捷键",
+            "Activation shortcut",
+            "快捷键指南",
+            "Shortcut Guide",
+            "快捷方式 hotkey win shift /",
+            5,
+        ),
+        (
+            "按住 Windows 徽标键",
+            "Press and hold Windows key",
+            "快捷键指南",
+            "Shortcut Guide",
+            "长按 按住时长 任务栏 指示器 hold win duration taskbar indicators",
+            5,
+        ),
+        (
+            "窗口位置",
+            "Window position",
+            "快捷键指南",
+            "Shortcut Guide",
+            "左侧 右侧 left right",
+            5,
+        ),
+        (
+            "排除的应用",
+            "Excluded apps",
+            "快捷键指南",
+            "Shortcut Guide",
+            "排除 忽略 进程 exclude ignore process",
+            5,
+        ),
+        (
+            "唤醒",
+            "Awake",
+            "唤醒",
+            "Awake",
+            "保持唤醒 防止睡眠 屏幕常亮 定时 keep awake sleep screen on timed indefinite",
+            6,
+        ),
+        (
+            "窗口裁剪器",
+            "Crop And Lock",
+            "窗口裁剪器",
+            "Crop And Lock",
+            "裁剪 锁定 窗口 缩略图 快捷键 crop and lock window thumbnail shortcut hotkey",
+            7,
+        ),
+        (
+            "鼠标实用工具",
+            "Mouse Utilities",
+            "鼠标实用工具",
+            "Mouse Utilities",
+            "鼠标 指针 光标 mouse pointer cursor",
+            8,
+        ),
+        (
+            "查找我的鼠标",
+            "Find My Mouse",
+            "鼠标实用工具",
+            "Mouse Utilities",
+            "定位 聚光灯 摇动 排除 ctrl shake spotlight excluded apps",
+            8,
+        ),
+        (
+            "鼠标荧光笔",
+            "Mouse Highlighter",
+            "鼠标实用工具",
+            "Mouse Utilities",
+            "点击 高亮 颜色 淡出 快捷键 click highlight color fade shortcut hotkey",
+            8,
+        ),
+        (
+            "鼠标指针十字准星",
+            "Mouse Pointer Crosshairs",
+            "鼠标实用工具",
+            "Mouse Utilities",
+            "十字线 光标 颜色 边框 快捷键 crosshair cursor color border shortcut hotkey",
+            8,
+        ),
+        (
             "主页",
             "Home",
             "RustToys",
@@ -676,14 +690,42 @@ fn build_cp_settings_format_model(enabled_formats: &[ColorFormat]) -> ModelRc<Co
     ModelRc::new(VecModel::from(rows))
 }
 
+fn theme_index(theme: ThemePreference) -> i32 {
+    match theme {
+        ThemePreference::System => 0,
+        ThemePreference::Light => 1,
+        ThemePreference::Dark => 2,
+    }
+}
+
+fn theme_from_index(index: i32) -> ThemePreference {
+    match index {
+        1 => ThemePreference::Light,
+        2 => ThemePreference::Dark,
+        _ => ThemePreference::System,
+    }
+}
+
+fn excluded_apps(text: &str) -> Vec<String> {
+    text.split(['\n', '\r', ','])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 fn populate_main_window(win: &MainWindow, state: &Arc<SharedAppState>) {
     let cfg = state.config.read().clone();
-    apply_theme(win.global::<Theme>(), state.resolve_dark_theme());
-    win.global::<I18n>().set_en(state.resolve_english());
+    let dark = state.resolve_dark_theme();
+    apply_theme(win.global::<Theme>(), dark);
+    sync_window_dark_frame(win.window(), dark);
+    let en = state.resolve_english();
+    win.global::<I18n>().set_en(en);
 
     win.set_conflict_count(state.count_hotkey_conflicts());
 
     // General
+    win.set_utilities(utilities::model(&cfg, en));
     win.set_sort_by_status(cfg.general.utilities_sort_by_status);
     win.set_run_at_startup(cfg.general.run_at_startup);
     win.set_app_version(concat!("v", env!("CARGO_PKG_VERSION")).into());
@@ -693,11 +735,7 @@ fn populate_main_window(win: &MainWindow, state: &Arc<SharedAppState>) {
         LanguagePreference::ZhCn => 1,
         LanguagePreference::EnUs => 2,
     });
-    win.set_theme_mode(match cfg.general.theme {
-        ThemePreference::System => 0,
-        ThemePreference::Light => 1,
-        ThemePreference::Dark => 2,
-    });
+    win.set_theme_mode(theme_index(cfg.general.theme));
 
     // Always on Top
     win.set_aot_enabled(cfg.always_on_top.enabled);
@@ -708,7 +746,7 @@ fn populate_main_window(win: &MainWindow, state: &Arc<SharedAppState>) {
     win.set_aot_show_border(cfg.always_on_top.show_border);
     win.set_aot_use_system_accent(cfg.always_on_top.use_system_accent_color);
     win.set_aot_border_color(rgb_to_slint(cfg.always_on_top.border_color));
-    win.set_aot_border_opacity(cfg.always_on_top.border_opacity.clamp(10, 100) as i32);
+    win.set_aot_border_opacity(cfg.always_on_top.border_opacity as i32);
     win.set_aot_border_thickness(cfg.always_on_top.border_thickness as i32);
     win.set_aot_round_corners(cfg.always_on_top.round_corners);
     win.set_aot_play_sound(cfg.always_on_top.play_sound);
@@ -716,14 +754,91 @@ fn populate_main_window(win: &MainWindow, state: &Arc<SharedAppState>) {
         cfg.always_on_top.excluded_apps.join("\n"),
     ));
 
+    // Screen Ruler
     let r = &cfg.screen_ruler;
     win.set_ruler_enabled(r.enabled);
     win.set_ruler_keys(hotkey_to_key_model(r.hotkey.modifiers, r.hotkey.vk));
-    win.set_ruler_mode(r.mode.min(4) as i32);
+    win.set_ruler_mode(r.mode as i32);
     win.set_ruler_channel(r.per_channel);
-    win.set_ruler_units(r.units.min(4) as i32);
+    win.set_ruler_units(r.units as i32);
     win.set_ruler_feet(r.feet);
     win.set_ruler_color(rgb_to_slint(r.line_color));
+
+    // Shortcut Guide
+    let sg = &cfg.shortcut_guide;
+    win.set_sg_enabled(sg.enabled);
+    win.set_sg_keys(hotkey_to_key_model(sg.hotkey.modifiers, sg.hotkey.vk));
+    win.set_sg_hold_win_action(match sg.hold_win_action {
+        ShortcutGuideHoldAction::Disabled => 0,
+        ShortcutGuideHoldAction::ShowTaskbarIndicators => 1,
+        ShortcutGuideHoldAction::ShowShortcutGuide => 2,
+        ShortcutGuideHoldAction::ShowBoth => 3,
+    });
+    win.set_sg_hold_duration_ms(sg.hold_duration_ms as i32);
+    win.set_sg_position_idx(match sg.window_position {
+        ShortcutGuidePosition::Right => 0,
+        ShortcutGuidePosition::Left => 1,
+    });
+    win.set_sg_excluded_text(sg.excluded_apps.join("\n").into());
+
+    // Awake
+    let awake = &cfg.awake;
+    win.set_awake_enabled(awake.enabled);
+    win.set_awake_mode(match awake.mode {
+        AwakeMode::Off => 0,
+        AwakeMode::Indefinite => 1,
+        AwakeMode::Timed => 2,
+    });
+    win.set_awake_keep_screen_on(awake.keep_screen_on);
+    win.set_awake_hours(awake.interval_hours as i32);
+    win.set_awake_minutes(awake.interval_minutes as i32);
+
+    // Crop And Lock
+    let crop = &cfg.crop_and_lock;
+    win.set_crop_enabled(crop.enabled);
+    win.set_crop_keys(hotkey_to_key_model(crop.hotkey.modifiers, crop.hotkey.vk));
+
+    // Mouse Utilities
+    let m = &cfg.mouse_utilities;
+    let keys = |hk: &HotkeySpec| hotkey_to_key_model(hk.modifiers, hk.vk);
+    win.set_fmm_enabled(m.find_my_mouse_enabled);
+    win.set_fmm_activation(match m.fmm_activation {
+        FindMyMouseActivation::LeftCtrlTwice => 0,
+        FindMyMouseActivation::RightCtrlTwice => 1,
+        FindMyMouseActivation::ShakeMouse => 2,
+    });
+    win.set_fmm_radius(m.fmm_spotlight_radius as i32);
+    win.set_fmm_opacity(m.fmm_overlay_opacity as i32);
+    win.set_fmm_bg_color(rgb_to_slint(m.fmm_bg_color));
+    win.set_fmm_spot_color(rgb_to_slint(m.fmm_spotlight_color));
+    win.set_fmm_excluded_text(m.fmm_excluded_apps.join("\n").into());
+    win.set_hl_enabled(m.highlighter_enabled);
+    win.set_hl_mode(match m.highlighter_mode {
+        HighlightMode::Spotlight => 0,
+        HighlightMode::Circle => 1,
+        HighlightMode::Ripple => 2,
+    });
+    win.set_hl_always_color(rgb_to_slint(m.highlighter_always_color));
+    win.set_hl_always_opacity(m.highlighter_always_opacity as i32);
+    win.set_hl_delay(m.highlighter_delay_ms as i32);
+    win.set_ripple_size(m.ripple_size as i32);
+    win.set_ripple_intensity(m.ripple_intensity as i32);
+    win.set_ripple_duration(m.ripple_duration_ms as i32);
+    win.set_ripple_drag(m.ripple_drag);
+    win.set_ripple_pulse(m.ripple_release_pulse);
+    win.set_hl_keys(keys(&m.highlighter_hotkey));
+    win.set_hl_left_color(rgb_to_slint(m.highlighter_left_color));
+    win.set_hl_right_color(rgb_to_slint(m.highlighter_right_color));
+    win.set_hl_radius(m.highlighter_radius as i32);
+    win.set_hl_opacity(m.highlighter_opacity as i32);
+    win.set_hl_fade_ms(m.highlighter_fade_ms as i32);
+    win.set_ch_enabled(m.crosshairs_enabled);
+    win.set_ch_keys(keys(&m.crosshairs_hotkey));
+    win.set_ch_color(rgb_to_slint(m.crosshairs_color));
+    win.set_ch_border_color(rgb_to_slint(m.crosshairs_border_color));
+    win.set_ch_opacity(m.crosshairs_opacity as i32);
+    win.set_ch_thickness(m.crosshairs_thickness as i32);
+    win.set_ch_center_radius(m.crosshairs_center_radius as i32);
 
     // Color Picker
     win.set_cp_enabled(cfg.color_picker.enabled);
@@ -752,16 +867,21 @@ fn open_or_focus_main_window(
         if let Some(p) = target_page {
             existing.set_active_page(p);
         }
-        let _ = existing.show();
+        if let Err(error) = existing.show() {
+            return show_error(error);
+        }
         apply_win11_chrome(existing.window(), true);
         return;
     }
 
-    let Ok(win) = MainWindow::new() else {
-        return;
+    let win = match MainWindow::new() {
+        Ok(win) => win,
+        Err(err) => return show_error(err),
     };
     let st = Arc::clone(state);
     win.on_sort_changed(move |v| set_utilities_sort(&st, v));
+    let st = Arc::clone(state);
+    win.on_utility_toggled(move |tool, enabled| utilities::toggle(&st, tool, enabled));
     populate_main_window(&win, state);
     if let Some(p) = target_page {
         win.set_active_page(p);
@@ -771,29 +891,15 @@ fn open_or_focus_main_window(
         let weak = win.as_weak();
         win.on_drag_window(move || {
             if let Some(w) = weak.upgrade() {
-                let _ = w.window().with_winit_window(|ww| {
-                    let _ = ww.drag_window();
-                });
+                drag_window(w.window());
             }
         });
     }
     {
         let weak = win.as_weak();
         win.on_resize_window(move |dir_code| {
-            let dir = match dir_code {
-                0 => ResizeDirection::West,
-                1 => ResizeDirection::East,
-                2 => ResizeDirection::North,
-                3 => ResizeDirection::South,
-                4 => ResizeDirection::NorthWest,
-                5 => ResizeDirection::NorthEast,
-                6 => ResizeDirection::SouthWest,
-                _ => ResizeDirection::SouthEast,
-            };
             if let Some(w) = weak.upgrade() {
-                let _ = w.window().with_winit_window(|ww| {
-                    let _ = ww.drag_resize_window(dir);
-                });
+                resize_window(w.window(), dir_code);
             }
         });
     }
@@ -801,9 +907,7 @@ fn open_or_focus_main_window(
         let weak = win.as_weak();
         win.on_minimize_window(move || {
             if let Some(w) = weak.upgrade() {
-                let _ = w.window().with_winit_window(|ww| {
-                    ww.set_minimized(true);
-                });
+                let _ = w.window().with_winit_window(|ww| ww.set_minimized(true));
             }
         });
     }
@@ -811,11 +915,18 @@ fn open_or_focus_main_window(
         let weak = win.as_weak();
         win.on_toggle_maximize_window(move || {
             if let Some(w) = weak.upgrade() {
-                let mut next_max = false;
-                let _ = w.window().with_winit_window(|ww| {
-                    next_max = !ww.is_maximized();
-                    ww.set_maximized(next_max);
-                });
+                let current_max = slint_hwnd(w.window()).map_or_else(
+                    || {
+                        let mut m = false;
+                        let _ = w.window().with_winit_window(|ww| m = ww.is_maximized());
+                        m
+                    },
+                    is_window_maximized,
+                );
+                let next_max = !current_max;
+                let _ = w
+                    .window()
+                    .with_winit_window(|ww| ww.set_maximized(next_max));
                 w.set_is_maximized(next_max);
             }
         });
@@ -826,9 +937,7 @@ fn open_or_focus_main_window(
         win.on_close_window(move || {
             stop_hotkey_recording();
             st_close.sync_hotkeys();
-            if let Some(w) = slot_clone.borrow_mut().take() {
-                let _ = w.hide();
-            }
+            close_window(&slot_clone);
         });
     }
     {
@@ -839,7 +948,9 @@ fn open_or_focus_main_window(
             if let Some(w) = weak.upgrade()
                 && let Some(hwnd) = slint_hwnd(w.window())
             {
-                match show_window_system_menu(hwnd, w.get_is_maximized()) {
+                let maximized = is_window_maximized(hwnd);
+                w.set_is_maximized(maximized);
+                match show_window_system_menu(hwnd, maximized) {
                     Some(SystemMenuAction::Restore) => {
                         let _ = w.window().with_winit_window(|ww| ww.set_maximized(false));
                         w.set_is_maximized(false);
@@ -854,9 +965,7 @@ fn open_or_focus_main_window(
                     Some(SystemMenuAction::Close) => {
                         stop_hotkey_recording();
                         st_close.sync_hotkeys();
-                        if let Some(mw) = slot_clone.borrow_mut().take() {
-                            let _ = mw.hide();
-                        }
+                        close_window(&slot_clone);
                     }
                     Some(SystemMenuAction::HandledByOs) | None => {}
                 }
@@ -867,29 +976,17 @@ fn open_or_focus_main_window(
     {
         let weak = win.as_weak();
         win.window().on_winit_window_event(move |ww, ev| {
-            if let WindowEvent::KeyboardInput { event, .. } = ev
-                && let Some(w) = weak.upgrade()
-                && w.get_hotkey_dialog_open()
+            let open = weak.upgrade().is_some_and(|w| w.get_hotkey_dialog_open());
+            if matches!(
+                ev,
+                WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::Focused(true)
+            ) && let Some(w) = weak.upgrade()
             {
-                if let PhysicalKey::Code(code) = event.physical_key
-                    && let Some(vk) = winit_keycode_to_vk(code)
-                {
-                    let pressed = event.state == ElementState::Pressed;
-                    if !event.repeat || !pressed {
-                        let _ = feed_recorder_vk(vk, pressed);
-                    }
-                }
-                return EventResult::PreventDefault;
+                let maximized =
+                    slint_hwnd(w.window()).map_or_else(|| ww.is_maximized(), is_window_maximized);
+                w.set_is_maximized(maximized);
             }
-            if matches!(ev, WindowEvent::Focused(false)) {
-                clear_recorder_held_mods();
-            }
-            if matches!(ev, WindowEvent::Resized(_))
-                && let Some(w) = weak.upgrade()
-            {
-                w.set_is_maximized(ww.is_maximized());
-            }
-            EventResult::Propagate
+            hotkey_dialog::handle_window_event(open, ev)
         });
     }
 
@@ -916,11 +1013,7 @@ fn open_or_focus_main_window(
                 2 => LanguagePreference::EnUs,
                 _ => LanguagePreference::System,
             };
-            cfg.general.theme = match w.get_theme_mode() {
-                1 => ThemePreference::Light,
-                2 => ThemePreference::Dark,
-                _ => ThemePreference::System,
-            };
+            cfg.general.theme = theme_from_index(w.get_theme_mode());
             st.save_and_apply(cfg);
             sync_all_windows_appearance_and_state(&st);
         });
@@ -939,199 +1032,129 @@ fn open_or_focus_main_window(
             cfg.always_on_top.border_thickness = w.get_aot_border_thickness().clamp(1, 16) as u32;
             cfg.always_on_top.round_corners = w.get_aot_round_corners();
             cfg.always_on_top.play_sound = w.get_aot_play_sound();
-            cfg.always_on_top.excluded_apps = w
-                .get_aot_excluded_text()
-                .split(['\n', '\r', ','])
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .collect();
+            cfg.always_on_top.excluded_apps = excluded_apps(&w.get_aot_excluded_text());
             st.save_and_apply(cfg);
-            sync_tray_utilities(&st);
-            w.set_conflict_count(st.count_hotkey_conflicts());
-            UI_CONFLICTS_SLOT.with(|c| {
-                if let Some(slot) = c.borrow().as_ref()
-                    && let Some(cw) = slot.borrow().as_ref()
-                {
-                    populate_conflicts_window(cw, &st);
-                }
-            });
+            notify_module_changed(&w, &st);
         });
     }
 
-    // Hotkey Recording Modal Dialog state & callbacks
-    let hk_dialog_state: Rc<RefCell<HotkeyDialogState>> =
-        Rc::new(RefCell::new(HotkeyDialogState::default()));
-
-    thread_local! {
-        static HK_DIALOG_STATE: RefCell<Option<Rc<RefCell<HotkeyDialogState>>>> = const { RefCell::new(None) };
-    }
-    HK_DIALOG_STATE.with(|c| *c.borrow_mut() = Some(Rc::clone(&hk_dialog_state)));
-
-    {
-        let st = Arc::clone(state);
-        let weak = win.as_weak();
-        let dlg_st = Rc::clone(&hk_dialog_state);
-        win.on_open_hotkey_dialog(move |target| {
-            let Some(w) = weak.upgrade() else { return };
-            // Pause this app's own hotkeys before probing so self-registration never false-positives
-            st.hotkeys.update_hotkeys_sync(Vec::new());
-
-            let current = {
-                let cfg = st.config.read();
-                if target == 2 {
-                    cfg.screen_ruler.hotkey.clone()
-                } else if target == 0 {
-                    cfg.always_on_top.hotkey.clone()
-                } else {
-                    cfg.color_picker.hotkey.clone()
-                }
-            };
-            let (can_save, warning) = evaluate_hotkey_candidate(&st, target, &current);
-            {
-                let mut ds = dlg_st.borrow_mut();
-                ds.target = target;
-                ds.candidate = Some(current.clone());
-            }
-
-            w.set_hk_dialog_keys(hotkey_to_key_model(current.modifiers, current.vk));
-            w.set_hk_dialog_can_save(can_save);
-            w.set_hk_dialog_warning(SharedString::from(warning));
-            w.set_hotkey_dialog_open(true);
-
-            if let Some(hwnd) = slint_hwnd(w.window()) {
-                let st_cb = Arc::clone(&st);
-                let weak_cb = w.as_weak();
-                start_hotkey_recording(hwnd, move |ev| {
-                    let st_ui = Arc::clone(&st_cb);
-                    let weak_ui = weak_cb.clone();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        let Some(w_ui) = weak_ui.upgrade() else {
-                            stop_hotkey_recording();
-                            return;
-                        };
-                        if !w_ui.get_hotkey_dialog_open() {
-                            return;
-                        }
-                        match ev {
-                            RecorderEvent::Cancel => {
-                                stop_hotkey_recording();
-                                w_ui.set_hotkey_dialog_open(false);
-                                st_ui.sync_hotkeys();
-                            }
-                            RecorderEvent::Chord { modifiers, vk } => {
-                                w_ui.set_hk_dialog_keys(hotkey_to_key_model(modifiers, vk));
-                                if vk == 0 {
-                                    // Live preview while only modifier keys are held
-                                    HK_DIALOG_STATE.with(|c| {
-                                        if let Some(ds) = c.borrow().as_ref() {
-                                            ds.borrow_mut().candidate = None;
-                                        }
-                                    });
-                                    w_ui.set_hk_dialog_can_save(false);
-                                    w_ui.set_hk_dialog_warning(SharedString::default());
-                                } else {
-                                    let spec = HotkeySpec::new(modifiers, vk);
-                                    let tgt = HK_DIALOG_STATE.with(|c| {
-                                        c.borrow()
-                                            .as_ref()
-                                            .map(|ds| ds.borrow().target)
-                                            .unwrap_or(0)
-                                    });
-                                    let (ok, warn) = evaluate_hotkey_candidate(&st_ui, tgt, &spec);
-                                    HK_DIALOG_STATE.with(|c| {
-                                        if let Some(ds) = c.borrow().as_ref() {
-                                            ds.borrow_mut().candidate =
-                                                if ok { Some(spec) } else { None };
-                                        }
-                                    });
-                                    w_ui.set_hk_dialog_can_save(ok);
-                                    w_ui.set_hk_dialog_warning(SharedString::from(warn));
-                                }
-                            }
-                        }
-                    });
-                });
-            }
-        });
-    }
-
-    {
-        let st = Arc::clone(state);
-        let weak = win.as_weak();
-        let dlg_st = Rc::clone(&hk_dialog_state);
-        win.on_hotkey_dialog_reset(move || {
-            let Some(w) = weak.upgrade() else { return };
-            let target = dlg_st.borrow().target;
-            let def = default_hotkey_for_target(target);
-            let (ok, warn) = evaluate_hotkey_candidate(&st, target, &def);
-            dlg_st.borrow_mut().candidate = Some(def.clone());
-            w.set_hk_dialog_keys(hotkey_to_key_model(def.modifiers, def.vk));
-            w.set_hk_dialog_can_save(ok);
-            w.set_hk_dialog_warning(SharedString::from(warn));
-        });
-    }
+    let open_hk = hotkey_dialog::install(&win, state);
+    win.on_open_hotkey_dialog(open_hk);
 
     {
         let weak = win.as_weak();
-        let dlg_st = Rc::clone(&hk_dialog_state);
-        win.on_hotkey_dialog_clear(move || {
-            let Some(w) = weak.upgrade() else { return };
-            dlg_st.borrow_mut().candidate = None;
-            w.set_hk_dialog_keys(ModelRc::new(VecModel::<SharedString>::default()));
-            w.set_hk_dialog_can_save(false);
-            w.set_hk_dialog_warning(SharedString::default());
-        });
-    }
-
-    {
-        let st = Arc::clone(state);
-        let weak = win.as_weak();
-        let dlg_st = Rc::clone(&hk_dialog_state);
-        win.on_hotkey_dialog_save(move || {
-            stop_hotkey_recording();
-            let Some(w) = weak.upgrade() else {
-                st.sync_hotkeys();
-                return;
-            };
-            let (target, cand) = {
-                let ds = dlg_st.borrow();
-                (ds.target, ds.candidate.clone())
-            };
-            if let Some(hk) = cand {
-                let mut cfg = st.config.read().clone();
-                if target == 2 {
-                    cfg.screen_ruler.hotkey = hk;
-                } else if target == 0 {
-                    cfg.always_on_top.hotkey = hk.clone();
-                    w.set_aot_keys(hotkey_to_key_model(hk.modifiers, hk.vk));
-                } else {
-                    cfg.color_picker.hotkey = hk.clone();
-                    w.set_cp_keys(hotkey_to_key_model(hk.modifiers, hk.vk));
-                }
-                st.save_and_apply(cfg);
-                sync_all_windows_appearance_and_state(&st);
-            } else {
-                st.sync_hotkeys();
-            }
-            w.set_hotkey_dialog_open(false);
-        });
-    }
-
-    {
-        let st = Arc::clone(state);
-        let weak = win.as_weak();
-        win.on_hotkey_dialog_cancel(move || {
-            stop_hotkey_recording();
+        win.on_sg_edit_hotkey(move || {
             if let Some(w) = weak.upgrade() {
-                w.set_hotkey_dialog_open(false);
+                w.invoke_open_hotkey_dialog(3);
             }
-            st.sync_hotkeys();
+        });
+        let st = Arc::clone(state);
+        win.on_sg_launch(move || shortcut_guide::toggle(&st, false));
+
+        let st = Arc::clone(state);
+        let weak = win.as_weak();
+        win.on_sg_changed(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut cfg = st.config.read().clone();
+            let sg = &mut cfg.shortcut_guide;
+            sg.enabled = w.get_sg_enabled();
+            sg.hold_win_action = match w.get_sg_hold_win_action() {
+                1 => ShortcutGuideHoldAction::ShowTaskbarIndicators,
+                2 => ShortcutGuideHoldAction::ShowShortcutGuide,
+                3 => ShortcutGuideHoldAction::ShowBoth,
+                _ => ShortcutGuideHoldAction::Disabled,
+            };
+            sg.hold_duration_ms = w.get_sg_hold_duration_ms().clamp(100, 5000) as u32;
+            sg.window_position = match w.get_sg_position_idx() {
+                0 => ShortcutGuidePosition::Right,
+                _ => ShortcutGuidePosition::Left,
+            };
+            sg.excluded_apps = excluded_apps(&w.get_sg_excluded_text());
+            st.save_and_apply(cfg);
+            notify_module_changed(&w, &st);
+        });
+    }
+
+    {
+        let st = Arc::clone(state);
+        let weak = win.as_weak();
+        win.on_awake_changed(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut cfg = st.config.read().clone();
+            let awake = &mut cfg.awake;
+            awake.enabled = w.get_awake_enabled();
+            awake.mode = match w.get_awake_mode() {
+                1 => AwakeMode::Indefinite,
+                2 => AwakeMode::Timed,
+                _ => AwakeMode::Off,
+            };
+            awake.keep_screen_on = w.get_awake_keep_screen_on();
+            awake.interval_hours = w.get_awake_hours().clamp(0, 24) as u32;
+            awake.interval_minutes = w.get_awake_minutes().clamp(0, 55) as u32;
+            st.save_and_apply(cfg);
+            notify_module_changed(&w, &st);
+        });
+    }
+    {
+        let st = Arc::clone(state);
+        let weak = win.as_weak();
+        win.on_crop_changed(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut cfg = st.config.read().clone();
+            cfg.crop_and_lock.enabled = w.get_crop_enabled();
+            st.save_and_apply(cfg);
+            notify_module_changed(&w, &st);
+        });
+        let tx = state.event_tx.clone();
+        win.on_crop_launch(move || {
+            let _ = tx.send(AppEvent::LaunchCropAndLock);
+        });
+    }
+    {
+        let st = Arc::clone(state);
+        let weak = win.as_weak();
+        win.on_mouse_changed(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut cfg = st.config.read().clone();
+            let m = &mut cfg.mouse_utilities;
+            m.find_my_mouse_enabled = w.get_fmm_enabled();
+            m.fmm_activation = match w.get_fmm_activation() {
+                1 => FindMyMouseActivation::RightCtrlTwice,
+                2 => FindMyMouseActivation::ShakeMouse,
+                _ => FindMyMouseActivation::LeftCtrlTwice,
+            };
+            m.fmm_spotlight_radius = w.get_fmm_radius().clamp(10, 500) as u32;
+            m.fmm_overlay_opacity = w.get_fmm_opacity().clamp(0, 100) as u8;
+            m.fmm_excluded_apps = excluded_apps(&w.get_fmm_excluded_text());
+            m.highlighter_enabled = w.get_hl_enabled();
+            m.highlighter_mode = match w.get_hl_mode() {
+                0 => HighlightMode::Spotlight,
+                2 => HighlightMode::Ripple,
+                _ => HighlightMode::Circle,
+            };
+            m.highlighter_always_opacity = w.get_hl_always_opacity().clamp(0, 100) as u8;
+            m.highlighter_delay_ms = w.get_hl_delay().clamp(0, 5000) as u32;
+            m.ripple_size = w.get_ripple_size().clamp(10, 300) as u32;
+            m.ripple_intensity = w.get_ripple_intensity().clamp(15, 135) as u8;
+            m.ripple_duration_ms = w.get_ripple_duration().clamp(60, 2000) as u32;
+            m.ripple_drag = w.get_ripple_drag();
+            m.ripple_release_pulse = w.get_ripple_pulse();
+            m.highlighter_radius = w.get_hl_radius().clamp(1, 100) as u32;
+            m.highlighter_opacity = w.get_hl_opacity().clamp(0, 100) as u8;
+            m.highlighter_fade_ms = w.get_hl_fade_ms().clamp(0, 5000) as u32;
+            m.crosshairs_enabled = w.get_ch_enabled();
+            m.crosshairs_opacity = w.get_ch_opacity().clamp(0, 100) as u8;
+            m.crosshairs_thickness = w.get_ch_thickness().clamp(1, 20) as u32;
+            m.crosshairs_center_radius = w.get_ch_center_radius().clamp(0, 200) as u32;
+            st.save_and_apply(cfg);
+            notify_module_changed(&w, &st);
         });
     }
 
     border_picker::install(&win, state);
+
     {
-        let st = state.clone();
+        let st = Arc::clone(state);
         let weak = win.as_weak();
         win.on_ruler_changed(move || {
             let Some(w) = weak.upgrade() else { return };
@@ -1143,10 +1166,9 @@ fn open_or_focus_main_window(
             r.units = w.get_ruler_units().clamp(0, 4) as u8;
             r.feet = w.get_ruler_feet();
             st.save_and_apply(cfg);
-            sync_tray_utilities(&st);
-            w.set_conflict_count(st.count_hotkey_conflicts());
+            notify_module_changed(&w, &st);
         });
-        let st = state.clone();
+        let st = Arc::clone(state);
         win.on_ruler_launch(move || {
             let _ = st
                 .event_tx
@@ -1167,24 +1189,15 @@ fn open_or_focus_main_window(
                 _ => ColorPickerActivation::PickAndOpenEditor,
             };
             st.save_and_apply(cfg);
-            sync_tray_utilities(&st);
-            w.set_conflict_count(st.count_hotkey_conflicts());
-            UI_CONFLICTS_SLOT.with(|c| {
-                if let Some(slot) = c.borrow().as_ref()
-                    && let Some(cw) = slot.borrow().as_ref()
-                {
-                    populate_conflicts_window(cw, &st);
-                }
-            });
+            notify_module_changed(&w, &st);
         });
     }
 
     {
         let st = Arc::clone(state);
         win.on_cp_set_default_format_idx(move |idx| {
-            let fmt = idx_to_default_format(idx);
             let mut cfg = st.config.read().clone();
-            cfg.color_picker.default_format = fmt;
+            cfg.color_picker.default_format = ColorFormat::ALL[idx as usize];
             st.save_and_apply(cfg);
         });
     }
@@ -1203,9 +1216,10 @@ fn open_or_focus_main_window(
                 } else {
                     cfg.color_picker.enabled_formats.retain(|f| *f != fmt);
                 }
-                let updated_formats = cfg.color_picker.enabled_formats.clone();
                 st.save_and_apply(cfg);
-                w.set_cp_formats(build_cp_settings_format_model(&updated_formats));
+                w.set_cp_formats(build_cp_settings_format_model(
+                    &st.config.read().color_picker.enabled_formats,
+                ));
             }
         });
     }
@@ -1220,10 +1234,8 @@ fn open_or_focus_main_window(
     {
         let st = Arc::clone(state);
         win.on_open_conflicts_window(move || {
-            UI_CONFLICTS_SLOT.with(|c| {
-                if let Some(slot) = c.borrow().as_ref() {
-                    open_or_focus_conflicts_window(slot, &st);
-                }
+            UI_CONFLICTS_SLOT.with(|slot| {
+                open_or_focus_conflicts_window(slot, &st);
             });
         });
     }
@@ -1234,24 +1246,44 @@ fn open_or_focus_main_window(
         win.window().on_close_requested(move || {
             stop_hotkey_recording();
             st_close.sync_hotkeys();
-            let _ = slot_clone.borrow_mut().take();
+            slot_clone.borrow_mut().take();
             CloseRequestResponse::HideWindow
         });
     }
 
-    let _ = win.show();
+    let dark = state.resolve_dark_theme();
+    if let Err(error) = win.show() {
+        return show_error(error);
+    }
     apply_win11_chrome(win.window(), true);
+    sync_window_dark_frame(win.window(), dark);
 
     {
         let weak = win.as_weak();
         Timer::single_shot(Duration::from_millis(30), move || {
             if let Some(w) = weak.upgrade() {
                 apply_win11_chrome(w.window(), false);
+                sync_window_dark_frame(w.window(), dark);
             }
         });
     }
 
     *slot.borrow_mut() = Some(win);
+}
+
+fn place_tray_flyout(window: &slint::Window, dark: bool) {
+    let _ = window.with_winit_window(|ww| {
+        ww.set_skip_taskbar(true);
+        ww.set_corner_preference(CornerPreference::Round);
+        ww.set_undecorated_shadow(true);
+    });
+    if let Some(hwnd) = slint_hwnd(window) {
+        set_window_rounded_corners(hwnd);
+        set_window_dark_titlebar(hwnd, dark);
+        position_flyout_bottom_right(hwnd, FLYOUT_W, FLYOUT_H);
+        bring_window_to_front(hwnd);
+    }
+    let _ = window.with_winit_window(|ww| ww.focus_window());
 }
 
 fn toggle_or_open_tray_flyout(
@@ -1261,7 +1293,9 @@ fn toggle_or_open_tray_flyout(
     auto_dismiss: bool,
 ) {
     if let Some(existing) = slot.borrow_mut().take() {
-        let _ = existing.hide();
+        if let Err(error) = existing.hide() {
+            show_error(error);
+        }
         return;
     }
     if auto_dismiss {
@@ -1274,75 +1308,35 @@ fn toggle_or_open_tray_flyout(
         }
     }
 
-    let Ok(win) = TrayFlyoutWindow::new() else {
-        return;
+    let win = match TrayFlyoutWindow::new() {
+        Ok(win) => win,
+        Err(err) => return show_error(err),
     };
-    apply_theme(win.global::<Theme>(), state.resolve_dark_theme());
+    let dark = state.resolve_dark_theme();
+    apply_theme(win.global::<Theme>(), dark);
     win.global::<I18n>().set_en(state.resolve_english());
     win.set_view_mode(initial_view);
     populate_utilities(&win, state);
+
     let st = Arc::clone(state);
     win.on_sort_changed(move |v| set_utilities_sort(&st, v));
+    let st = Arc::clone(state);
+    win.on_utility_toggled(move |tool, enabled| utilities::toggle(&st, tool, enabled));
 
-    {
-        let st = Arc::clone(state);
-        let sl = Rc::clone(slot);
-        win.on_launch_color_picker(move || {
-            if let Some(w) = sl.borrow_mut().take() {
-                let _ = w.hide();
-            }
-            let _ = st.event_tx.send(AppEvent::LaunchColorPicker);
-        });
-    }
-    {
-        let st = Arc::clone(state);
-        let sl = Rc::clone(slot);
-        // Bottom settings gear opens 常规设置 (page = 1) per requirement 1
-        win.on_open_general_settings(move || {
-            if let Some(w) = sl.borrow_mut().take() {
-                let _ = w.hide();
-            }
-            let _ = st.event_tx.send(AppEvent::ShowMainWindowPage(1));
-        });
-    }
-    {
-        let st = Arc::clone(state);
-        win.on_aot_toggled(move |v| {
-            let mut cfg = st.config.read().clone();
-            cfg.always_on_top.enabled = v;
-            st.save_and_apply(cfg);
-            sync_all_windows_appearance_and_state(&st);
-        });
-    }
-    {
-        let st = Arc::clone(state);
-        win.on_cp_toggled(move |v| {
-            let mut cfg = st.config.read().clone();
-            cfg.color_picker.enabled = v;
-            st.save_and_apply(cfg);
-            sync_all_windows_appearance_and_state(&st);
-        });
-    }
+    let launch = |event: AppEvent| {
+        let tx = state.event_tx.clone();
+        let slot = Rc::clone(slot);
+        move || {
+            close_window(&slot);
+            tx.send(event.clone()).expect("event dispatcher stopped");
+        }
+    };
+    win.on_launch_color_picker(launch(AppEvent::LaunchColorPicker));
+    win.on_open_general_settings(launch(AppEvent::ShowMainWindowPage(1)));
+    win.on_launch_ruler(launch(AppEvent::HotkeyTriggered(ModuleId::ScreenRuler)));
+    win.on_launch_shortcut_guide(launch(AppEvent::LaunchShortcutGuide));
+    win.on_launch_crop_and_lock(launch(AppEvent::LaunchCropAndLock));
 
-    {
-        let st = state.clone();
-        let sl = slot.clone();
-        win.on_launch_ruler(move || {
-            if let Some(w) = sl.borrow_mut().take() {
-                let _ = w.hide();
-            }
-            let _ = st
-                .event_tx
-                .send(AppEvent::HotkeyTriggered(ModuleId::ScreenRuler));
-        });
-        let st = state.clone();
-        win.on_ruler_toggled(move |v| {
-            let mut cfg = st.config.read().clone();
-            cfg.screen_ruler.enabled = v;
-            st.save_and_apply(cfg);
-            sync_all_windows_appearance_and_state(&st);
-        });
-    }
     if auto_dismiss {
         let opened_at = Instant::now();
         let sl = Rc::clone(slot);
@@ -1353,7 +1347,9 @@ fn toggle_or_open_tray_flyout(
                 let sl_defer = Rc::clone(&sl);
                 Timer::single_shot(Duration::from_millis(10), move || {
                     if let Some(w) = sl_defer.borrow_mut().take() {
-                        let _ = w.hide();
+                        if let Err(error) = w.hide() {
+                            show_error(error);
+                        }
                         FLYOUT_LAST_CLOSED.with(|t| t.set(Some(Instant::now())));
                     }
                 });
@@ -1362,43 +1358,15 @@ fn toggle_or_open_tray_flyout(
         });
     }
 
-    let _ = win.show();
-
-    let style_and_place = |w: &TrayFlyoutWindow| {
-        let _ = w.window().with_winit_window(|ww| {
-            ww.set_skip_taskbar(true);
-            ww.set_corner_preference(CornerPreference::Round);
-            ww.set_undecorated_shadow(true);
-        });
-        if let Some(hwnd) = slint_hwnd(w.window()) {
-            set_window_rounded_corners(hwnd);
-            position_flyout_bottom_right(hwnd, FLYOUT_W, FLYOUT_H);
-            rusttoys_winapi::window::bring_window_to_front(hwnd);
-        }
-        let _ = w.window().with_winit_window(|ww| {
-            ww.focus_window();
-        });
-    };
-
-    style_and_place(&win);
-
+    if let Err(error) = win.show() {
+        return show_error(error);
+    }
+    place_tray_flyout(win.window(), dark);
     {
         let weak = win.as_weak();
         Timer::single_shot(Duration::from_millis(25), move || {
             if let Some(w) = weak.upgrade() {
-                let _ = w.window().with_winit_window(|ww| {
-                    ww.set_skip_taskbar(true);
-                    ww.set_corner_preference(CornerPreference::Round);
-                    ww.set_undecorated_shadow(true);
-                });
-                if let Some(hwnd) = slint_hwnd(w.window()) {
-                    set_window_rounded_corners(hwnd);
-                    position_flyout_bottom_right(hwnd, FLYOUT_W, FLYOUT_H);
-                    rusttoys_winapi::window::bring_window_to_front(hwnd);
-                }
-                let _ = w.window().with_winit_window(|ww| {
-                    ww.focus_window();
-                });
+                place_tray_flyout(w.window(), dark);
             }
         });
     }
@@ -1407,7 +1375,9 @@ fn toggle_or_open_tray_flyout(
 }
 
 fn populate_color_editor(win: &ColorEditorWindow, state: &Arc<SharedAppState>, color: RgbColor) {
-    apply_theme(win.global::<Theme>(), state.resolve_dark_theme());
+    let dark = state.resolve_dark_theme();
+    apply_theme(win.global::<Theme>(), dark);
+    sync_window_dark_frame(win.window(), dark);
     win.global::<I18n>().set_en(state.resolve_english());
 
     let shades = color.generate_shades();
@@ -1438,21 +1408,9 @@ fn populate_color_editor(win: &ColorEditorWindow, state: &Arc<SharedAppState>, c
         .collect();
     win.set_history(ModelRc::new(VecModel::from(history_items)));
 
-    // Keep enabled formats clean (only supported standard formats)
-    let active_formats: Vec<ColorFormat> = cfg
+    let format_rows: Vec<ColorFormatRow> = cfg
         .color_picker
         .enabled_formats
-        .iter()
-        .copied()
-        .filter(|f| ColorFormat::ALL.contains(f))
-        .collect();
-    let list = if active_formats.is_empty() {
-        vec![ColorFormat::Hex, ColorFormat::Rgb, ColorFormat::Hsl]
-    } else {
-        active_formats
-    };
-
-    let format_rows: Vec<ColorFormatRow> = list
         .iter()
         .map(|&f| ColorFormatRow {
             id: SharedString::from(f.id()),
@@ -1473,13 +1431,14 @@ fn open_or_update_color_editor(
     {
         let mut cfg = state.config.read().clone();
         cfg.color_picker.push_history(color);
-        let _ = cfg.save(&state.config_path);
-        *state.config.write() = cfg;
+        state.save_and_apply(cfg);
     }
 
     if let Some(existing) = slot.borrow().as_ref() {
         populate_color_editor(existing, state, color);
-        let _ = existing.show();
+        if let Err(error) = existing.show() {
+            return show_error(error);
+        }
         if let (Some((cx, cy)), Some(hwnd)) = (cursor_pos, slint_hwnd(existing.window())) {
             position_window_near_point(hwnd, COLOR_EDITOR_W, COLOR_EDITOR_H, cx, cy);
         }
@@ -1487,8 +1446,9 @@ fn open_or_update_color_editor(
         return;
     }
 
-    let Ok(win) = ColorEditorWindow::new() else {
-        return;
+    let win = match ColorEditorWindow::new() {
+        Ok(win) => win,
+        Err(err) => return show_error(err),
     };
     populate_color_editor(&win, state, color);
 
@@ -1496,18 +1456,14 @@ fn open_or_update_color_editor(
         let weak = win.as_weak();
         win.on_drag_window(move || {
             if let Some(w) = weak.upgrade() {
-                let _ = w.window().with_winit_window(|ww| {
-                    let _ = ww.drag_window();
-                });
+                drag_window(w.window());
             }
         });
     }
     {
         let sl = Rc::clone(slot);
         win.on_close_window(move || {
-            if let Some(w) = sl.borrow_mut().take() {
-                let _ = w.hide();
-            }
+            close_window(&sl);
         });
     }
     {
@@ -1522,11 +1478,11 @@ fn open_or_update_color_editor(
             let _ = st.event_tx.send(AppEvent::ShowMainWindowPage(3));
         });
     }
-    {
-        win.on_copy_format(move |val| {
-            let _ = copy_text_to_clipboard(&val);
-        });
-    }
+    win.on_copy_format(move |val| {
+        if let Err(error) = copy_text_to_clipboard(&val) {
+            show_error(error);
+        }
+    });
     {
         let st = Arc::clone(state);
         let weak = win.as_weak();
@@ -1538,20 +1494,21 @@ fn open_or_update_color_editor(
     }
     {
         let slot_clone = Rc::clone(slot);
-        let st_close = Arc::clone(state);
         win.window().on_close_requested(move || {
-            stop_hotkey_recording();
-            st_close.sync_hotkeys();
-            let _ = slot_clone.borrow_mut().take();
+            slot_clone.borrow_mut().take();
             CloseRequestResponse::HideWindow
         });
     }
 
-    let _ = win.show();
+    let dark = state.resolve_dark_theme();
+    if let Err(error) = win.show() {
+        return show_error(error);
+    }
     if let (Some((cx, cy)), Some(hwnd)) = (cursor_pos, slint_hwnd(win.window())) {
         position_window_near_point(hwnd, COLOR_EDITOR_W, COLOR_EDITOR_H, cx, cy);
     }
     apply_win11_chrome(win.window(), true);
+    sync_window_dark_frame(win.window(), dark);
     {
         let weak = win.as_weak();
         Timer::single_shot(Duration::from_millis(25), move || {
@@ -1560,6 +1517,7 @@ fn open_or_update_color_editor(
                     position_window_near_point(hwnd, COLOR_EDITOR_W, COLOR_EDITOR_H, cx, cy);
                 }
                 apply_win11_chrome(w.window(), false);
+                sync_window_dark_frame(w.window(), dark);
             }
         });
     }
@@ -1568,7 +1526,9 @@ fn open_or_update_color_editor(
 }
 
 fn populate_conflicts_window(win: &ConflictsWindow, state: &Arc<SharedAppState>) {
-    apply_theme(win.global::<Theme>(), state.resolve_dark_theme());
+    let dark = state.resolve_dark_theme();
+    apply_theme(win.global::<Theme>(), dark);
+    sync_window_dark_frame(win.window(), dark);
     let en = state.resolve_english();
     win.global::<I18n>().set_en(en);
 
@@ -1576,16 +1536,6 @@ fn populate_conflicts_window(win: &ConflictsWindow, state: &Arc<SharedAppState>)
         "Activation shortcut"
     } else {
         "激活快捷键"
-    };
-    let aot_lbl = if en {
-        "Window Pinner"
-    } else {
-        "窗口置顶器"
-    };
-    let cp_lbl = if en {
-        "Color Picker"
-    } else {
-        "颜色选取器"
     };
 
     let groups: Vec<ConflictGroupItem> = state
@@ -1595,19 +1545,21 @@ fn populate_conflicts_window(win: &ConflictsWindow, state: &Arc<SharedAppState>)
             let entries: Vec<ConflictModuleEntry> = g
                 .modules
                 .iter()
-                .map(|&idx| ConflictModuleEntry {
-                    module_idx: idx,
-                    shortcut_name: SharedString::from(shortcut_lbl),
-                    module_name: SharedString::from(match idx {
-                        0 => aot_lbl,
-                        1 => cp_lbl,
-                        _ if en => "Screen Ruler",
-                        _ => "屏幕标尺",
-                    }),
+                .map(|&idx| {
+                    let (en_name, zh_name) = module_name(idx);
+                    ConflictModuleEntry {
+                        module_idx: idx,
+                        shortcut_name: SharedString::from(match (idx, en) {
+                            (3, true) => "Activate Shortcut Guide",
+                            (3, false) => "激活快捷键指南",
+                            _ => shortcut_lbl,
+                        }),
+                        module_name: SharedString::from(if en { en_name } else { zh_name }),
+                    }
                 })
                 .collect();
             ConflictGroupItem {
-                hotkey_id: SharedString::from(encode_hotkey_id(&g.hotkey)),
+                module_idx: g.modules[0],
                 keys: hotkey_to_key_model(g.hotkey.modifiers, g.hotkey.vk),
                 ignored: g.ignored,
                 modules: ModelRc::new(VecModel::from(entries)),
@@ -1621,12 +1573,8 @@ fn populate_conflicts_window(win: &ConflictsWindow, state: &Arc<SharedAppState>)
 
 fn center_conflicts(dialog: &ConflictsWindow) {
     if let Some(hwnd) = slint_hwnd(dialog.window()) {
-        let parent = UI_MAIN_SLOT.with(|slot| {
-            let slot = slot.borrow();
-            let main = slot.as_ref()?.borrow();
-            slint_hwnd(main.as_ref()?.window())
-        });
-        rusttoys_winapi::window::center_dialog(hwnd, parent);
+        let parent = UI_MAIN_SLOT.with(|slot| slint_hwnd(slot.borrow().as_ref()?.window()));
+        center_dialog(hwnd, parent);
     }
 }
 
@@ -1636,14 +1584,17 @@ fn open_or_focus_conflicts_window(
 ) {
     if let Some(existing) = slot.borrow().as_ref() {
         populate_conflicts_window(existing, state);
-        let _ = existing.show();
+        if let Err(error) = existing.show() {
+            return show_error(error);
+        }
         center_conflicts(existing);
         apply_win11_chrome(existing.window(), true);
         return;
     }
 
-    let Ok(win) = ConflictsWindow::new() else {
-        return;
+    let win = match ConflictsWindow::new() {
+        Ok(win) => win,
+        Err(err) => return show_error(err),
     };
     populate_conflicts_window(&win, state);
 
@@ -1651,26 +1602,15 @@ fn open_or_focus_conflicts_window(
         let weak = win.as_weak();
         win.on_drag_window(move || {
             if let Some(w) = weak.upgrade() {
-                let _ = w.window().with_winit_window(|ww| {
-                    let _ = ww.drag_window();
-                });
+                drag_window(w.window());
             }
         });
     }
     {
         let weak = win.as_weak();
         win.on_resize_window(move |dir_code| {
-            let dir = match dir_code {
-                0 => ResizeDirection::West,
-                1 => ResizeDirection::East,
-                2 => ResizeDirection::North,
-                3 => ResizeDirection::South,
-                _ => ResizeDirection::SouthEast,
-            };
             if let Some(w) = weak.upgrade() {
-                let _ = w.window().with_winit_window(|ww| {
-                    let _ = ww.drag_resize_window(dir);
-                });
+                resize_window(w.window(), dir_code);
             }
         });
     }
@@ -1680,248 +1620,71 @@ fn open_or_focus_conflicts_window(
         win.on_close_window(move || {
             stop_hotkey_recording();
             st_close.sync_hotkeys();
-            if let Some(w) = sl.borrow_mut().take() {
-                let _ = w.hide();
-            }
+            close_window(&sl);
         });
     }
     {
         let st = Arc::clone(state);
-        win.on_toggle_ignore(move |hotkey_id, ignored| {
-            if let Some(spec) = decode_hotkey_id(&hotkey_id) {
-                let mut cfg = st.config.read().clone();
-                if ignored {
-                    if !cfg.general.ignored_conflict_hotkeys.contains(&spec) {
-                        cfg.general.ignored_conflict_hotkeys.push(spec);
-                    }
-                } else {
-                    cfg.general.ignored_conflict_hotkeys.retain(|k| *k != spec);
-                }
-                st.save_and_apply(cfg);
-                sync_all_windows_appearance_and_state(&st);
+        win.on_toggle_ignore(move |module_idx, ignored| {
+            let mut cfg = st.config.read().clone();
+            let spec = module_hotkeys(&cfg)[module_idx as usize].2.clone();
+            let ignored_keys = &mut cfg.general.ignored_conflict_hotkeys;
+            ignored_keys.retain(|key| *key != spec);
+            if ignored {
+                ignored_keys.push(spec);
             }
+            st.save_and_apply(cfg);
+            sync_all_windows_appearance_and_state(&st);
         });
     }
     {
         let st = Arc::clone(state);
         win.on_open_module_page(move |module_idx| {
-            let page = 2 + module_idx;
-            let _ = st.event_tx.send(AppEvent::ShowMainWindowPage(page));
+            let _ = st
+                .event_tx
+                .send(AppEvent::ShowMainWindowPage(module_page(module_idx)));
         });
     }
-    {
-        win.on_open_windows_shortcuts_docs(move || {
-            open_external_url(WIN_SHORTCUTS_DOCS_URL);
-        });
-    }
-
-    // Embedded Hotkey Recording Modal inside ConflictsWindow
-    let dlg_state: Rc<RefCell<HotkeyDialogState>> =
-        Rc::new(RefCell::new(HotkeyDialogState::default()));
-
-    thread_local! {
-        static CONFLICTS_HK_STATE: RefCell<Option<Rc<RefCell<HotkeyDialogState>>>> = const { RefCell::new(None) };
-    }
-    CONFLICTS_HK_STATE.with(|c| *c.borrow_mut() = Some(Rc::clone(&dlg_state)));
+    win.on_open_windows_shortcuts_docs(move || {
+        open_external_url(WIN_SHORTCUTS_DOCS_URL);
+    });
 
     {
         let weak = win.as_weak();
         win.window().on_winit_window_event(move |_ww, ev| {
-            if let WindowEvent::KeyboardInput { event, .. } = ev
-                && let Some(w) = weak.upgrade()
-                && w.get_hotkey_dialog_open()
-            {
-                if let PhysicalKey::Code(code) = event.physical_key
-                    && let Some(vk) = winit_keycode_to_vk(code)
-                {
-                    let pressed = event.state == ElementState::Pressed;
-                    if !event.repeat || !pressed {
-                        let _ = feed_recorder_vk(vk, pressed);
-                    }
-                }
-                return EventResult::PreventDefault;
-            }
-            if matches!(ev, WindowEvent::Focused(false)) {
-                clear_recorder_held_mods();
-            }
-            EventResult::Propagate
+            let open = weak.upgrade().is_some_and(|w| w.get_hotkey_dialog_open());
+            hotkey_dialog::handle_window_event(open, ev)
         });
     }
 
-    {
-        let st = Arc::clone(state);
-        let weak = win.as_weak();
-        let ds_ref = Rc::clone(&dlg_state);
-        win.on_edit_module_hotkey(move |target| {
-            let Some(w) = weak.upgrade() else { return };
-            st.hotkeys.update_hotkeys_sync(Vec::new());
+    let open_hk = hotkey_dialog::install(&win, state);
+    win.on_edit_module_hotkey(open_hk);
 
-            let current = {
-                let cfg = st.config.read();
-                if target == 2 {
-                    cfg.screen_ruler.hotkey.clone()
-                } else if target == 0 {
-                    cfg.always_on_top.hotkey.clone()
-                } else {
-                    cfg.color_picker.hotkey.clone()
-                }
-            };
-            let (can_save, warning) = evaluate_hotkey_candidate(&st, target, &current);
-            {
-                let mut ds = ds_ref.borrow_mut();
-                ds.target = target;
-                ds.candidate = Some(current.clone());
-            }
-
-            w.set_hk_dialog_keys(hotkey_to_key_model(current.modifiers, current.vk));
-            w.set_hk_dialog_can_save(can_save);
-            w.set_hk_dialog_warning(SharedString::from(warning));
-            w.set_hotkey_dialog_open(true);
-
-            if let Some(hwnd) = slint_hwnd(w.window()) {
-                let st_cb = Arc::clone(&st);
-                let weak_cb = w.as_weak();
-                start_hotkey_recording(hwnd, move |ev| {
-                    let st_ui = Arc::clone(&st_cb);
-                    let weak_ui = weak_cb.clone();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        let Some(w_ui) = weak_ui.upgrade() else {
-                            stop_hotkey_recording();
-                            return;
-                        };
-                        if !w_ui.get_hotkey_dialog_open() {
-                            return;
-                        }
-                        match ev {
-                            RecorderEvent::Cancel => {
-                                stop_hotkey_recording();
-                                w_ui.set_hotkey_dialog_open(false);
-                                st_ui.sync_hotkeys();
-                            }
-                            RecorderEvent::Chord { modifiers, vk } => {
-                                w_ui.set_hk_dialog_keys(hotkey_to_key_model(modifiers, vk));
-                                if vk == 0 {
-                                    CONFLICTS_HK_STATE.with(|c| {
-                                        if let Some(ds) = c.borrow().as_ref() {
-                                            ds.borrow_mut().candidate = None;
-                                        }
-                                    });
-                                    w_ui.set_hk_dialog_can_save(false);
-                                    w_ui.set_hk_dialog_warning(SharedString::default());
-                                } else {
-                                    let spec = HotkeySpec::new(modifiers, vk);
-                                    let tgt = CONFLICTS_HK_STATE.with(|c| {
-                                        c.borrow()
-                                            .as_ref()
-                                            .map(|ds| ds.borrow().target)
-                                            .unwrap_or(0)
-                                    });
-                                    let (ok, warn) = evaluate_hotkey_candidate(&st_ui, tgt, &spec);
-                                    CONFLICTS_HK_STATE.with(|c| {
-                                        if let Some(ds) = c.borrow().as_ref() {
-                                            ds.borrow_mut().candidate =
-                                                if ok { Some(spec) } else { None };
-                                        }
-                                    });
-                                    w_ui.set_hk_dialog_can_save(ok);
-                                    w_ui.set_hk_dialog_warning(SharedString::from(warn));
-                                }
-                            }
-                        }
-                    });
-                });
-            }
-        });
-    }
-
-    {
-        let st = Arc::clone(state);
-        let weak = win.as_weak();
-        let ds_ref = Rc::clone(&dlg_state);
-        win.on_hotkey_dialog_reset(move || {
-            let Some(w) = weak.upgrade() else { return };
-            let target = ds_ref.borrow().target;
-            let def = default_hotkey_for_target(target);
-            let (ok, warn) = evaluate_hotkey_candidate(&st, target, &def);
-            ds_ref.borrow_mut().candidate = Some(def.clone());
-            w.set_hk_dialog_keys(hotkey_to_key_model(def.modifiers, def.vk));
-            w.set_hk_dialog_can_save(ok);
-            w.set_hk_dialog_warning(SharedString::from(warn));
-        });
-    }
-    {
-        let weak = win.as_weak();
-        let ds_ref = Rc::clone(&dlg_state);
-        win.on_hotkey_dialog_clear(move || {
-            let Some(w) = weak.upgrade() else { return };
-            ds_ref.borrow_mut().candidate = None;
-            w.set_hk_dialog_keys(ModelRc::new(VecModel::<SharedString>::default()));
-            w.set_hk_dialog_can_save(false);
-            w.set_hk_dialog_warning(SharedString::default());
-        });
-    }
-    {
-        let st = Arc::clone(state);
-        let weak = win.as_weak();
-        let ds_ref = Rc::clone(&dlg_state);
-        win.on_hotkey_dialog_save(move || {
-            stop_hotkey_recording();
-            let Some(w) = weak.upgrade() else {
-                st.sync_hotkeys();
-                return;
-            };
-            let (target, cand) = {
-                let ds = ds_ref.borrow();
-                (ds.target, ds.candidate.clone())
-            };
-            if let Some(hk) = cand {
-                let mut cfg = st.config.read().clone();
-                if target == 2 {
-                    cfg.screen_ruler.hotkey = hk;
-                } else if target == 0 {
-                    cfg.always_on_top.hotkey = hk;
-                } else {
-                    cfg.color_picker.hotkey = hk;
-                }
-                st.save_and_apply(cfg);
-                sync_all_windows_appearance_and_state(&st);
-            } else {
-                st.sync_hotkeys();
-            }
-            w.set_hotkey_dialog_open(false);
-        });
-    }
-    {
-        let st = Arc::clone(state);
-        let weak = win.as_weak();
-        win.on_hotkey_dialog_cancel(move || {
-            stop_hotkey_recording();
-            if let Some(w) = weak.upgrade() {
-                w.set_hotkey_dialog_open(false);
-            }
-            st.sync_hotkeys();
-        });
-    }
     {
         let sl = Rc::clone(slot);
         let st_close = Arc::clone(state);
         win.window().on_close_requested(move || {
             stop_hotkey_recording();
             st_close.sync_hotkeys();
-            let _ = sl.borrow_mut().take();
+            sl.borrow_mut().take();
             CloseRequestResponse::HideWindow
         });
     }
 
-    let _ = win.show();
+    let dark = state.resolve_dark_theme();
+    if let Err(error) = win.show() {
+        return show_error(error);
+    }
     center_conflicts(&win);
     apply_win11_chrome(win.window(), true);
+    sync_window_dark_frame(win.window(), dark);
     {
         let weak = win.as_weak();
         Timer::single_shot(Duration::from_millis(25), move || {
             if let Some(w) = weak.upgrade() {
                 center_conflicts(&w);
                 apply_win11_chrome(w.window(), false);
+                sync_window_dark_frame(w.window(), dark);
             }
         });
     }
@@ -1933,15 +1696,17 @@ fn should_open_settings(start_in_tray: bool, minimized: bool, explicit: bool) ->
     !minimized && (explicit || !start_in_tray)
 }
 
-#[test]
-fn startup_respects_tray_preference_and_explicit_requests() {
-    assert!(!should_open_settings(true, false, false));
-    assert!(should_open_settings(false, false, false));
-    assert!(should_open_settings(true, false, true));
-    assert!(!should_open_settings(false, true, false));
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            show_error(error);
+            std::process::ExitCode::FAILURE
+        }
+    }
 }
 
-fn main() {
+fn run() -> Result<(), Box<dyn std::error::Error>> {
     enable_per_monitor_dpi_awareness();
 
     let args: Vec<String> = std::env::args().collect();
@@ -1951,31 +1716,41 @@ fn main() {
     let arg_flyout_apps = args.iter().any(|a| a == "--flyout-apps");
     let arg_conflicts = args.iter().any(|a| a == "--conflicts");
     let arg_pick = args.iter().any(|a| a == "--pick");
+    let arg_shortcut_guide = args.iter().any(|a| a == "--shortcut-guide");
     let arg_maximized = args.iter().any(|a| a == "--maximized");
-    let arg_page = args.iter().find_map(|a| {
-        a.strip_prefix("--page=")
-            .and_then(|v| v.parse::<i32>().ok())
-    });
-
-    let config_path = AppConfig::default_path();
-    let mut config = AppConfig::load_or_default(&config_path);
+    let arg_page = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--page="))
+        .map(str::parse::<i32>)
+        .transpose()?;
+    if let Some(page) = arg_page
+        && !(0..=8).contains(&page)
+    {
+        return Err(format!("Invalid --page={page}, expected 0..=8").into());
+    }
+    let config_path = AppConfig::default_path()?;
+    let mut config = AppConfig::load_or_create(&config_path)
+        .map_err(|err| format!("{}\n{err}", config_path.display()))?;
     let explicit = arg_page.is_some() || arg_maximized || args.iter().any(|a| a == "--settings");
     let show_settings = should_open_settings(
         config.general.start_minimized_to_tray,
         arg_minimized,
         explicit,
     );
-    let Some(instance_guard) = SingleInstanceGuard::acquire(show_settings) else {
-        return;
+    let Some(mut instance_guard) = SingleInstanceGuard::acquire(show_settings)? else {
+        return Ok(());
     };
 
-    let _ = slint::BackendSelector::new()
+    slint::BackendSelector::new()
         .backend_name("winit".into())
         .with_winit_window_attributes_hook(|attrs| {
-            if ruler::CREATING_OVERLAY.get() {
+            if let Some((x, y, w, h)) = ruler::CREATING_OVERLAY.get() {
                 // Leave the desktop visible until the first opaque frame is ready.
                 return attrs
                     .with_class_name(rusttoys_winapi::screen::OVERLAY_CLASS)
+                    .with_position(slint::winit_030::winit::dpi::PhysicalPosition::new(x, y))
+                    .with_inner_size(slint::winit_030::winit::dpi::PhysicalSize::new(w, h))
+                    .with_decorations(false)
                     .with_transparent(true)
                     .with_corner_preference(CornerPreference::DoNotRound)
                     .with_undecorated_shadow(false)
@@ -1986,61 +1761,44 @@ fn main() {
                 .with_corner_preference(CornerPreference::Round)
                 .with_undecorated_shadow(true)
         })
-        .select();
+        .select()?;
 
-    config.general.run_at_startup = is_autostart_enabled();
-
-    // Normalize legacy prototype configs that had non-standard formats enabled
-    let had_legacy = config
-        .color_picker
-        .enabled_formats
-        .iter()
-        .any(|f| !ColorFormat::ALL.contains(f));
-    if had_legacy || config.color_picker.enabled_formats.is_empty() {
-        config.color_picker.enabled_formats =
-            vec![ColorFormat::Hex, ColorFormat::Rgb, ColorFormat::Hsl];
-    }
-
+    config.general.run_at_startup = is_autostart_enabled()?;
     let (event_tx, event_rx) = unbounded::<AppEvent>();
 
     let wake_tx = event_tx.clone();
     instance_guard.spawn_wake_listener(move || {
         let _ = wake_tx.send(AppEvent::ShowMainWindow);
-    });
+    })?;
 
-    let aot = Arc::new(AlwaysOnTopModule::new(config.always_on_top.clone()));
+    let aot = Arc::new(AlwaysOnTopModule::new(config.always_on_top.clone())?);
     let color_picker = Arc::new(ColorPickerModule::new(
         config.color_picker.clone(),
         event_tx.clone(),
     ));
+    let hotkeys = HotkeyManager::start(event_tx.clone())?;
 
-    let _registry = ModuleRegistry::new();
-    let hotkeys = HotkeyManager::start(event_tx.clone());
-
+    let mouse_utils = Arc::new(MouseUtilitiesEngine::start()?);
     let state = Arc::new(SharedAppState {
         config: RwLock::new(config.clone()),
         config_path,
         aot,
         color_picker,
+        awake: AwakeController::start(),
+        crop_and_lock: CropThumbnailManager::start()?,
+        gestures: KeyboardGestures::start(event_tx.clone(), mouse_utils.clone())?,
+        mouse_utils,
         hotkeys,
+        taskbar_badges: TaskbarBadgesOverlay::start()?,
         event_tx: event_tx.clone(),
     });
     state.sync_hotkeys();
+    state.sync_gestures(&config);
+    state.awake.apply(&config.awake);
 
-    let tray_handle = tray::create_tray_icon(event_tx.clone(), state.resolve_english())
-        .ok()
-        .map(Rc::new);
+    let tray_handle = tray::create_tray_icon(event_tx, state.resolve_english())?;
 
-    let main_window_slot: Rc<RefCell<Option<MainWindow>>> = Rc::new(RefCell::new(None));
-    let color_editor_slot: Rc<RefCell<Option<ColorEditorWindow>>> = Rc::new(RefCell::new(None));
-    let flyout_slot: Rc<RefCell<Option<TrayFlyoutWindow>>> = Rc::new(RefCell::new(None));
-    let conflicts_slot: Rc<RefCell<Option<ConflictsWindow>>> = Rc::new(RefCell::new(None));
-
-    UI_MAIN_SLOT.with(|c| *c.borrow_mut() = Some(Rc::clone(&main_window_slot)));
-    UI_EDITOR_SLOT.with(|c| *c.borrow_mut() = Some(Rc::clone(&color_editor_slot)));
-    UI_FLYOUT_SLOT.with(|c| *c.borrow_mut() = Some(Rc::clone(&flyout_slot)));
-    UI_CONFLICTS_SLOT.with(|c| *c.borrow_mut() = Some(Rc::clone(&conflicts_slot)));
-    UI_TRAY_HANDLE.with(|c| *c.borrow_mut() = tray_handle.clone());
+    UI_TRAY_HANDLE.with(|c| *c.borrow_mut() = Some(tray_handle));
 
     {
         let st_init = Arc::clone(&state);
@@ -2050,141 +1808,136 @@ fn main() {
             .first()
             .copied()
             .unwrap_or(RgbColor::new(251, 251, 251));
-        let no_tray = tray_handle.is_none();
 
-        let _ = slint::invoke_from_event_loop(move || {
-            if arg_pick {
+        slint::invoke_from_event_loop(move || {
+            if arg_shortcut_guide {
+                shortcut_guide::show(&st_init, false);
+            } else if arg_pick {
                 st_init.color_picker.trigger(false);
             } else if arg_conflicts {
-                UI_CONFLICTS_SLOT.with(|c| {
-                    if let Some(slot) = c.borrow().as_ref() {
-                        open_or_focus_conflicts_window(slot, &st_init);
-                    }
+                UI_CONFLICTS_SLOT.with(|slot| {
+                    open_or_focus_conflicts_window(slot, &st_init);
                 });
             } else if arg_flyout || arg_flyout_apps {
-                UI_FLYOUT_SLOT.with(|c| {
-                    if let Some(slot) = c.borrow().as_ref() {
-                        toggle_or_open_tray_flyout(
-                            slot,
-                            &st_init,
-                            if arg_flyout_apps { 1 } else { 0 },
-                            false,
-                        );
-                    }
+                UI_FLYOUT_SLOT.with(|slot| {
+                    toggle_or_open_tray_flyout(
+                        slot,
+                        &st_init,
+                        if arg_flyout_apps { 1 } else { 0 },
+                        false,
+                    );
                 });
             } else if arg_editor {
-                let pos = rusttoys_winapi::screen::get_cursor_pos();
-                UI_EDITOR_SLOT.with(|c| {
-                    if let Some(slot) = c.borrow().as_ref() {
-                        open_or_update_color_editor(slot, &st_init, init_color, Some(pos));
-                    }
+                let pos = match rusttoys_winapi::screen::get_cursor_pos() {
+                    Ok(pos) => pos,
+                    Err(error) => return rusttoys_winapi::show_error(error),
+                };
+                UI_EDITOR_SLOT.with(|slot| {
+                    open_or_update_color_editor(slot, &st_init, init_color, Some(pos));
                 });
-            } else if show_settings || no_tray {
-                UI_MAIN_SLOT.with(|c| {
-                    if let Some(slot) = c.borrow().as_ref() {
-                        open_or_focus_main_window(slot, &st_init, arg_page);
-                        if arg_maximized && let Some(w) = slot.borrow().as_ref() {
-                            let weak = w.as_weak();
-                            Timer::single_shot(Duration::from_millis(60), move || {
-                                if let Some(w) = weak.upgrade() {
-                                    let _ =
-                                        w.window().with_winit_window(|ww| ww.set_maximized(true));
-                                    w.set_is_maximized(true);
-                                }
-                            });
-                        }
+            } else if show_settings {
+                UI_MAIN_SLOT.with(|slot| {
+                    open_or_focus_main_window(slot, &st_init, arg_page);
+                    if arg_maximized && let Some(w) = slot.borrow().as_ref() {
+                        let weak = w.as_weak();
+                        Timer::single_shot(Duration::from_millis(60), move || {
+                            if let Some(w) = weak.upgrade() {
+                                let _ = w.window().with_winit_window(|ww| ww.set_maximized(true));
+                                w.set_is_maximized(true);
+                            }
+                        });
                     }
                 });
             }
-        });
+        })?;
     }
 
-    let state_bg = Arc::clone(&state);
     std::thread::Builder::new()
         .name("rusttoys-event-dispatcher".into())
         .spawn(move || {
-            while let Ok(ev) = event_rx.recv() {
-                match ev {
-                    AppEvent::HotkeyTriggered(ModuleId::AlwaysOnTop) => {
-                        state_bg.aot.on_hotkey();
-                    }
-                    AppEvent::HotkeyTriggered(ModuleId::ScreenRuler) => {
-                        let cfg = state_bg.config.read().screen_ruler.clone();
-                        let en = state_bg.resolve_english();
-                        let dark = state_bg.resolve_dark_theme();
-                        let _ = slint::invoke_from_event_loop(move || ruler::toggle(cfg, en, dark));
-                    }
-                    AppEvent::HotkeyTriggered(ModuleId::ColorPicker) => {
-                        state_bg.color_picker.on_hotkey();
-                    }
-                    AppEvent::ToggleTrayFlyout => {
-                        let st = Arc::clone(&state_bg);
-                        let _ = slint::invoke_from_event_loop(move || {
-                            UI_FLYOUT_SLOT.with(|c| {
-                                if let Some(slot) = c.borrow().as_ref() {
-                                    toggle_or_open_tray_flyout(slot, &st, 0, true);
-                                }
-                            });
-                        });
-                    }
-                    AppEvent::LaunchColorPicker => {
-                        state_bg.color_picker.trigger(false);
-                    }
-                    AppEvent::PickColorFromEditor => {
-                        state_bg.color_picker.trigger(true);
-                    }
-                    AppEvent::ShowMainWindow => {
-                        let st = Arc::clone(&state_bg);
-                        let _ = slint::invoke_from_event_loop(move || {
-                            UI_MAIN_SLOT.with(|c| {
-                                if let Some(slot) = c.borrow().as_ref() {
-                                    open_or_focus_main_window(slot, &st, None);
-                                }
-                            });
-                        });
-                    }
-                    AppEvent::ShowMainWindowPage(page) => {
-                        let st = Arc::clone(&state_bg);
-                        let _ = slint::invoke_from_event_loop(move || {
-                            UI_MAIN_SLOT.with(|c| {
-                                if let Some(slot) = c.borrow().as_ref() {
-                                    open_or_focus_main_window(slot, &st, Some(page));
-                                }
-                            });
-                        });
-                    }
-                    AppEvent::OpenColorEditor {
-                        color, cursor_pos, ..
-                    } => {
-                        let st = Arc::clone(&state_bg);
-                        let _ = slint::invoke_from_event_loop(move || {
-                            UI_EDITOR_SLOT.with(|c| {
-                                if let Some(slot) = c.borrow().as_ref() {
-                                    open_or_update_color_editor(slot, &st, color, cursor_pos);
-                                }
-                            });
-                        });
-                    }
-                    AppEvent::UnpinAllWindows => {
-                        state_bg.aot.unpin_all();
-                    }
-                    AppEvent::ConfigUpdated(cfg) => {
-                        state_bg.save_and_apply(*cfg);
-                    }
-                    AppEvent::Quit => {
-                        state_bg.aot.shutdown();
-                        state_bg.color_picker.shutdown();
-                        state_bg.hotkeys.stop();
-                        let _ = slint::quit_event_loop();
-                        break;
-                    }
+            for event in event_rx {
+                let quit = matches!(event, AppEvent::Quit);
+                if let Err(error) = dispatch(&state, event) {
+                    show_error(error);
+                    break;
+                }
+                if quit {
+                    break;
                 }
             }
-        })
-        .expect("failed to spawn event dispatcher");
+        })?;
 
-    let _ = slint::run_event_loop_until_quit();
+    slint::run_event_loop_until_quit()?;
     drop(instance_guard);
+    Ok(())
+}
+
+fn dispatch(state: &Arc<SharedAppState>, event: AppEvent) -> Result<(), slint::EventLoopError> {
+    use AppEvent::*;
+    use ModuleId::*;
+    let ui = |action: fn(&Arc<SharedAppState>)| {
+        let st = Arc::clone(state);
+        slint::invoke_from_event_loop(move || action(&st))
+    };
+    match event {
+        HotkeyTriggered(AlwaysOnTop) => state.aot.on_hotkey(),
+        HotkeyTriggered(MouseHighlighter) => state.mouse_utils.toggle_highlighter(),
+        HotkeyTriggered(MouseCrosshairs) => state.mouse_utils.toggle_crosshairs(),
+        HotkeyTriggered(ColorPicker) | LaunchColorPicker => state.color_picker.trigger(false),
+        PickColorFromEditor => state.color_picker.trigger(true),
+        HotkeyTriggered(ScreenRuler) => ui(|st| {
+            let cfg = st.config.read().screen_ruler.clone();
+            ruler::toggle(cfg, st.resolve_english(), st.resolve_dark_theme());
+        })?,
+        HotkeyTriggered(ShortcutGuide) => ui(|st| shortcut_guide::toggle(st, true))?,
+        LaunchShortcutGuide => ui(|st| shortcut_guide::toggle(st, false))?,
+        HoldWinShowGuide => ui(|st| shortcut_guide::show(st, true))?,
+        HotkeyTriggered(CropAndLock) => ui(crop_and_lock::start)?,
+        LaunchCropAndLock => ui(|st| {
+            // Let the flyout disappear before capturing the desktop.
+            let st = Arc::clone(st);
+            Timer::single_shot(Duration::from_millis(50), move || crop_and_lock::start(&st));
+        })?,
+        ShowTaskbarIndicators(true) => state.taskbar_badges.show(state.resolve_dark_theme()),
+        ShowTaskbarIndicators(false) => state.taskbar_badges.hide(),
+        ToggleTrayFlyout => {
+            ui(|st| UI_FLYOUT_SLOT.with(|slot| toggle_or_open_tray_flyout(slot, st, 0, true)))?
+        }
+        ShowMainWindow => {
+            ui(|st| UI_MAIN_SLOT.with(|slot| open_or_focus_main_window(slot, st, None)))?
+        }
+        ShowMainWindowPage(page) => {
+            let st = Arc::clone(state);
+            slint::invoke_from_event_loop(move || {
+                UI_MAIN_SLOT.with(|slot| open_or_focus_main_window(slot, &st, Some(page)))
+            })?;
+        }
+        OpenColorEditor { color, cursor_pos } => {
+            let st = Arc::clone(state);
+            slint::invoke_from_event_loop(move || {
+                UI_EDITOR_SLOT
+                    .with(|slot| open_or_update_color_editor(slot, &st, color, cursor_pos))
+            })?;
+        }
+        Quit => {
+            state.gestures.stop();
+            state.taskbar_badges.shutdown();
+            state.aot.shutdown();
+            state.color_picker.shutdown();
+            state.awake.shutdown();
+            state.crop_and_lock.shutdown();
+            state.mouse_utils.shutdown();
+            state.hotkeys.stop();
+            slint::invoke_from_event_loop(|| {
+                shortcut_guide::close();
+                crop_and_lock::cancel();
+                if let Err(error) = slint::quit_event_loop() {
+                    show_error(error);
+                }
+            })?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -2192,9 +1945,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hotkey_id_codec_roundtrip() {
-        let spec = HotkeySpec::new(Modifiers::new(true, false, true, true), 0x53);
-        let encoded = encode_hotkey_id(&spec);
-        assert_eq!(decode_hotkey_id(&encoded), Some(spec));
+    fn startup_respects_tray_preference_and_explicit_requests() {
+        assert!(!should_open_settings(true, false, false));
+        assert!(should_open_settings(false, false, false));
+        assert!(should_open_settings(true, false, true));
+        assert!(!should_open_settings(false, true, false));
     }
 }

@@ -1,32 +1,26 @@
-use std::ffi::OsStr;
-use std::os::windows::ffi::OsStrExt;
+use crate::to_wide;
 use std::path::Path;
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
 };
-use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    QueryFullProcessImageNameW,
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnableMenuItem, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos, GetForegroundWindow,
-    GetSystemMenu, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-    HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
-    MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE,
-    SC_RESTORE, SC_SIZE, SPI_GETWORKAREA, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNORMAL,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, SystemParametersInfoW, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TPM_TOPALIGN, TrackPopupMenu, WM_NCLBUTTONDOWN, WM_SYSCOMMAND, WS_EX_APPWINDOW,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_SYSMENU,
+    GetSystemMenu, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_NOTOPMOST,
+    HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, IsZoomed, MF_BYCOMMAND, MF_ENABLED,
+    MF_GRAYED, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE,
+    SPI_GETWORKAREA, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    SystemParametersInfoW, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TPM_TOPALIGN,
+    TrackPopupMenu, WM_SYSCOMMAND, WS_EX_TOPMOST, WS_SYSMENU,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -53,6 +47,10 @@ pub fn is_window_visible(hwnd: HWND) -> bool {
 
 pub fn is_window_minimized(hwnd: HWND) -> bool {
     unsafe { IsIconic(hwnd).as_bool() }
+}
+
+pub fn is_window_maximized(hwnd: HWND) -> bool {
+    unsafe { IsZoomed(hwnd).as_bool() }
 }
 
 pub fn is_window_topmost(hwnd: HWND) -> bool {
@@ -146,18 +144,6 @@ pub fn get_window_class_name(hwnd: HWND) -> String {
     }
 }
 
-pub fn get_window_title(hwnd: HWND) -> String {
-    unsafe {
-        let mut buf = [0u16; 256];
-        let len = GetWindowTextW(hwnd, &mut buf);
-        if len > 0 {
-            String::from_utf16_lossy(&buf[..len as usize])
-        } else {
-            String::new()
-        }
-    }
-}
-
 pub fn get_window_thread_and_pid(hwnd: HWND) -> (u32, u32) {
     unsafe {
         let mut pid: u32 = 0;
@@ -208,73 +194,9 @@ pub fn is_system_shell_window(hwnd: HWND) -> bool {
     )
 }
 
-/// Returns current process Working Set memory usage in Megabytes.
-pub fn current_process_memory_mb() -> f32 {
-    unsafe {
-        let mut counters = PROCESS_MEMORY_COUNTERS {
-            cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
-            ..Default::default()
-        };
-        if GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb).is_ok() {
-            counters.WorkingSetSize as f32 / (1024.0 * 1024.0)
-        } else {
-            0.0
-        }
-    }
-}
-
-/// Initiates native OS window drag on a frameless custom titlebar.
-pub fn begin_window_drag(hwnd: HWND) {
-    unsafe {
-        let _ = ReleaseCapture();
-        SendMessageW(
-            hwnd,
-            WM_NCLBUTTONDOWN,
-            Some(WPARAM(HTCAPTION as usize)),
-            Some(LPARAM(0)),
-        );
-    }
-}
-
-pub fn minimize_window(hwnd: HWND) {
-    unsafe {
-        let _ = ShowWindow(hwnd, SW_MINIMIZE);
-    }
-}
-
-pub fn toggle_maximize_window(hwnd: HWND) -> bool {
-    unsafe {
-        if IsZoomed(hwnd).as_bool() {
-            let _ = ShowWindow(hwnd, SW_RESTORE);
-            false
-        } else {
-            let _ = ShowWindow(hwnd, SW_MAXIMIZE);
-            true
-        }
-    }
-}
-
 pub fn bring_window_to_front(hwnd: HWND) {
     unsafe {
         let _ = SetForegroundWindow(hwnd);
-    }
-}
-
-/// Hides a popup/flyout window from the Windows taskbar and Alt+Tab switcher.
-pub fn make_tool_window(hwnd: HWND) {
-    unsafe {
-        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let new_ex = (ex & !(WS_EX_APPWINDOW.0 as isize)) | (WS_EX_TOOLWINDOW.0 as isize);
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex);
-        let _ = SetWindowPos(
-            hwnd,
-            Some(HWND_TOPMOST),
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-        );
     }
 }
 
@@ -298,9 +220,10 @@ pub fn position_flyout_bottom_right(hwnd: HWND, logical_w: i32, logical_h: i32) 
         let dpi = GetDpiForWindow(hwnd).max(96) as f32;
         let scale = dpi / 96.0;
         let phys_w = (logical_w as f32 * scale).round() as i32;
-        let phys_h = (logical_h as f32 * scale).round() as i32;
-        let margin = (12.0 * scale).round() as i32;
+        let margin = (8.0 * scale).round() as i32;
         let work = get_work_area_rect();
+        let phys_h = ((logical_h as f32 * scale).round() as i32)
+            .min((work.bottom - work.top - 2 * margin).max(1));
         let x = (work.right - phys_w - margin).max(work.left);
         let y = (work.bottom - phys_h - margin).max(work.top);
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, phys_w, phys_h, SWP_NOZORDER);
@@ -496,14 +419,8 @@ pub fn open_external_url(url: &str) {
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return;
     }
-    let op: Vec<u16> = OsStr::new("open")
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
-    let target: Vec<u16> = OsStr::new(url)
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
+    let op = to_wide("open");
+    let target = to_wide(url);
     unsafe {
         let _ = ShellExecuteW(
             None,
@@ -570,5 +487,19 @@ pub fn show_window_system_menu(hwnd: HWND, is_maximized: bool) -> Option<SystemM
                 Some(SystemMenuAction::HandledByOs)
             }
         }
+    }
+}
+
+/// Disables the default Windows DWM open/close zoom-fade transition on `hwnd`.
+pub fn disable_window_transitions(hwnd: HWND) {
+    use windows::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute};
+    let disabled = 1i32;
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            (&raw const disabled).cast(),
+            std::mem::size_of_val(&disabled) as u32,
+        );
     }
 }

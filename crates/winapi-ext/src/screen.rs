@@ -1,84 +1,57 @@
+use crate::bitmap::Bitmap;
 use rusttoys_core::RgbColor;
-use windows::Win32::Foundation::POINT;
-use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleDC, CreateDIBSection,
-    DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SRCCOPY, SelectObject,
-};
+use windows::Win32::Foundation::{E_FAIL, HWND, POINT, SIZE};
+use windows::Win32::Graphics::Gdi::{BitBlt, GdiFlush, GetDC, ReleaseDC, SRCCOPY};
 use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+use windows::core::Error;
 
-pub fn get_cursor_pos() -> (i32, i32) {
+pub fn get_cursor_pos() -> windows::core::Result<(i32, i32)> {
+    let mut pt = POINT::default();
     unsafe {
-        let mut pt = POINT::default();
-        if GetCursorPos(&mut pt).is_ok() {
-            (pt.x, pt.y)
-        } else {
-            (0, 0)
-        }
+        GetCursorPos(&mut pt)?;
     }
+    Ok((pt.x, pt.y))
 }
 
-/// Captures a `width x height` BGRA pixel region from the virtual screen centered at `(cx, cy)`.
-/// Returns top-down BGRA bytes (`width * height * 4`).
-pub fn capture_screen_region_bgra(cx: i32, cy: i32, width: i32, height: i32) -> Vec<u8> {
-    let w = width.max(1);
-    let h = height.max(1);
-    let mut out = vec![0; w as usize * h as usize * 4];
-
+pub fn capture_screen_region_bgra(
+    cx: i32,
+    cy: i32,
+    width: i32,
+    height: i32,
+) -> windows::core::Result<Vec<u8>> {
+    let mut bitmap = Bitmap::new(SIZE {
+        cx: width,
+        cy: height,
+    })?;
     unsafe {
-        let screen_dc = GetDC(None);
-        if screen_dc.is_invalid() {
-            return out;
+        let screen = GetDC(None);
+        if screen.is_invalid() {
+            return Err(Error::new(E_FAIL, "GetDC failed"));
         }
-        let mem_dc = CreateCompatibleDC(Some(screen_dc));
-        if mem_dc.is_invalid() {
-            ReleaseDC(None, screen_dc);
-            return out;
+        let copied = BitBlt(
+            bitmap.dc,
+            0,
+            0,
+            width,
+            height,
+            Some(screen),
+            cx - width / 2,
+            cy - height / 2,
+            SRCCOPY,
+        );
+        ReleaseDC(None, screen);
+        copied?;
+        if !GdiFlush().as_bool() {
+            return Err(Error::new(E_FAIL, "GdiFlush failed"));
         }
-
-        let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h, // top-down DIB
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-
-        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
-        if let Ok(hbmp) = CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
-            let old = SelectObject(mem_dc, hbmp.into());
-            let src_x = cx - w / 2;
-            let src_y = cy - h / 2;
-            if !bits.is_null()
-                && BitBlt(mem_dc, 0, 0, w, h, Some(screen_dc), src_x, src_y, SRCCOPY).is_ok()
-                && windows::Win32::Graphics::Gdi::GdiFlush().as_bool()
-            {
-                std::ptr::copy_nonoverlapping(bits as *const u8, out.as_mut_ptr(), out.len());
-            }
-            SelectObject(mem_dc, old);
-            let _ = DeleteObject(hbmp.into());
-        }
-
-        let _ = DeleteDC(mem_dc);
-        ReleaseDC(None, screen_dc);
+        let pixels = bitmap.pixels();
+        Ok(std::slice::from_raw_parts(pixels.as_ptr().cast::<u8>(), size_of_val(pixels)).to_vec())
     }
-
-    out
 }
 
 pub fn sample_center_color(bgra: &[u8], width: i32, height: i32) -> RgbColor {
-    let cx = (width / 2).clamp(0, width - 1) as usize;
-    let cy = (height / 2).clamp(0, height - 1) as usize;
-    let idx = (cy * width as usize + cx) * 4;
-    if idx + 2 < bgra.len() {
-        RgbColor::new(bgra[idx + 2], bgra[idx + 1], bgra[idx])
-    } else {
-        RgbColor::new(0, 0, 0)
-    }
+    let idx = ((height / 2) as usize * width as usize + (width / 2) as usize) * 4;
+    RgbColor::new(bgra[idx + 2], bgra[idx + 1], bgra[idx])
 }
 
 /// Physical coordinates and DPI are kept separate from Slint's logical dimensions.
@@ -100,14 +73,14 @@ impl Display {
             && y < self.y + self.height as i32
     }
 
-    pub fn capture_rgba(&self) -> Vec<u8> {
+    pub fn capture_rgba(&self) -> windows::core::Result<Vec<u8>> {
         let (w, h) = (self.width as i32, self.height as i32);
-        let mut data = capture_screen_region_bgra(self.x + w / 2, self.y + h / 2, w, h);
+        let mut data = capture_screen_region_bgra(self.x + w / 2, self.y + h / 2, w, h)?;
         for pixel in data.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
             pixel[3] = 255;
         }
-        data
+        Ok(data)
     }
 }
 
@@ -184,7 +157,7 @@ impl OverlayCreationHook {
 
 // A transparent monitor-sized window must not be classified as an opaque
 // application covering the windows we are measuring.
-fn mark_overlay_as_tool(hwnd: windows::Win32::Foundation::HWND) {
+fn mark_overlay_as_tool(hwnd: HWND) {
     use windows::Win32::UI::WindowsAndMessaging::{
         GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
     };
@@ -206,7 +179,7 @@ impl Drop for OverlayCreationHook {
     }
 }
 
-fn disable_overlay_transitions(hwnd: windows::Win32::Foundation::HWND) {
+fn disable_overlay_transitions(hwnd: HWND) {
     use windows::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute};
     let disabled = 1i32;
     unsafe {
@@ -219,15 +192,38 @@ fn disable_overlay_transitions(hwnd: windows::Win32::Foundation::HWND) {
     }
 }
 
-pub fn exclude_toolbar_from_capture(hwnd: windows::Win32::Foundation::HWND) -> bool {
-    use windows::Win32::Graphics::Dwm::DwmFlush;
+pub fn exclude_toolbar_from_capture(hwnd: HWND) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{
         SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE,
     };
-    unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE).is_ok() && DwmFlush().is_ok() }
+    unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE).is_ok() }
 }
 
-pub fn prepare_measurement_window(hwnd: windows::Win32::Foundation::HWND) {
+pub fn flush_compositor() {
+    unsafe {
+        let _ = windows::Win32::Graphics::Dwm::DwmFlush();
+    }
+}
+
+pub fn keep_toolbar_above(toolbar: HWND, owner_overlay: Option<HWND>) {
+    use windows::Win32::UI::WindowsAndMessaging::{GWLP_HWNDPARENT, SetWindowLongPtrW};
+    if let Some(owner) = owner_overlay {
+        unsafe {
+            SetWindowLongPtrW(toolbar, GWLP_HWNDPARENT, owner.0 as isize);
+        }
+    }
+    crate::window::set_window_topmost(toolbar, true);
+}
+
+pub fn detach_toolbar_owner(toolbar: HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::{GWLP_HWNDPARENT, SetWindowLongPtrW};
+    unsafe {
+        SetWindowLongPtrW(toolbar, GWLP_HWNDPARENT, 0);
+    }
+    crate::window::set_window_topmost(toolbar, true);
+}
+
+pub fn prepare_measurement_window(hwnd: HWND) {
     use windows::Win32::Graphics::Dwm::{
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmSetWindowAttribute,
     };

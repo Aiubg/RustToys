@@ -1,8 +1,4 @@
 export global I18n {
-    out property <string> ruler-hero-desc: en
-        ? "Screen Ruler is a quick and easy way to measure pixels on your screen."
-        : "屏幕标尺是用于测量屏幕上像素的快速简便方法。";
-    out property <string> mod-ruler: en ? "Screen Ruler" : "屏幕标尺";
     in-out property <bool> en: false;
 
     // Window & App titles
@@ -19,23 +15,50 @@ export global I18n {
     out property <string> search-placeholder: en ? "Search settings" : "搜索设置";
     out property <string> search-no-match: en ? "No matching settings found" : "未找到匹配的设置";
     out property <string> opt-win-default: en ? "Windows default" : "Windows 默认";
+    out property <string> nav-toggle-label: en ? "Toggle navigation" : "展开或收起导航";
+    out property <[string]> sort-options: en ? ["Alphabetical", "By status"] : ["字母顺序", "按状态"];
 
     // Sidebar navigation
     out property <string> nav-home: en ? "Home" : "主页";
     out property <string> nav-general: en ? "General" : "常规";
     out property <string> nav-system-tools: en ? "System Tools" : "系统工具";
     out property <string> nav-window-layout: en ? "Windowing & Layouts" : "窗口和布局";
+    out property <string> nav-input-output: en ? "Input / Output" : "输入和输出";
     out property <string> mod-aot: en ? "Window Pinner" : "窗口置顶器";
     out property <string> mod-cp: en ? "Color Picker" : "颜色选取器";
+    out property <string> mod-ruler: en ? "Screen Ruler" : "屏幕标尺";
+    out property <string> mod-sg: en ? "Shortcut Guide" : "快捷键指南";
+    out property <string> mod-awake: en ? "Awake" : "唤醒";
+    out property <string> mod-crop: en ? "Crop And Lock" : "窗口裁剪器";
+    out property <string> mod-mouse: en ? "Mouse Utilities" : "鼠标实用工具";
+    out property <string> mod-find-my-mouse: en ? "Find My Mouse" : "查找我的鼠标";
+    out property <string> mod-mouse-highlighter: en ? "Mouse Highlighter" : "鼠标荧光笔";
+    out property <string> mod-mouse-crosshairs: en ? "Mouse Pointer Crosshairs" : "鼠标指针十字准星";
 
     // Home page
     out property <string> home-conflicts-title: en ? "Shortcut conflicts" : "快捷方式冲突";
     out property <string> home-conflicts-none: en ? "No conflicts found" : "未发现冲突";
     out property <string> home-quick-access: en ? "Quick access" : "快速访问";
     out property <string> home-shortcuts: en ? "Shortcuts" : "快捷方式";
+    out property <string> home-shortcuts-empty: en
+        ? "Enable a utility to see its shortcut."
+        : "启用实用程序后，这里会显示对应的快捷方式。";
     out property <string> home-activate-aot: en ? "Activate Window Pinner" : "激活窗口置顶器";
     out property <string> home-activate-cp: en ? "Activate Color Picker" : "激活颜色选取器";
+    out property <string> home-activate-ruler: en ? "Activate Screen Ruler" : "激活屏幕标尺";
+    out property <string> home-activate-sg: en ? "Open Shortcut Guide" : "打开快捷键指南";
+    out property <string> home-activate-crop: en ? "Crop and create a thumbnail" : "裁剪并创建缩略图";
+    out property <string> home-activate-highlighter: en ? "Toggle Mouse Highlighter" : "切换鼠标荧光笔";
+    out property <string> home-activate-crosshairs: en ? "Toggle Mouse Pointer Crosshairs" : "切换鼠标指针十字准星";
     out property <string> home-utilities: en ? "Utilities" : "实用程序";
+
+    public pure function format-conflicts(count: int) -> string {
+        if (count <= 0) { return home-conflicts-none; }
+        if (en) {
+            return count == 1 ? "1 conflict found" : (count + " conflicts found");
+        }
+        return "发现 " + count + " 个冲突";
+    }
 
     // General page
     out property <string> gen-hero-desc: en
@@ -57,6 +80,7 @@ export global I18n {
     out property <string> gen-theme-desc: en ? "Windows color settings" : "Windows 颜色设置";
     out property <string> opt-theme-light: en ? "Light" : "浅色";
     out property <string> opt-theme-dark: en ? "Dark" : "深色";
+    out property <[string]> theme-options: [opt-win-default, opt-theme-light, opt-theme-dark];
 
     // Window Pinner (Always on Top) page
     out property <string> aot-hero-desc: en
@@ -98,27 +122,153 @@ export global I18n {
     out property <string> cp-opt-pick-open: en ? "Pick a color and open editor" : "选取颜色并打开编辑器";
     out property <string> cp-opt-open-only: en ? "Open editor only" : "仅打开编辑器";
     out property <string> cp-opt-pick-only: en ? "Pick a color only" : "仅选取颜色";
-    out property <string> cp-sec-picker: en ? "Picker behavior" : "选取器行为";
     out property <string> cp-default-fmt-title: en ? "Default color format" : "默认颜色格式";
     out property <string> cp-default-fmt-desc: en
         ? "Format copied to clipboard automatically after picking a color"
         : "选取颜色后自动复制到剪贴板的格式";
     out property <string> cp-formats-title: en ? "Color formats" : "颜色格式";
-    out property <string> cp-formats-desc: en
-        ? "Enable or disable formats shown in the Color Picker editor"
-        : "启用或禁用在颜色选取器编辑器中显示的格式";
+
+    // Screen Ruler page & overlay
+    out property <string> ruler-hero-desc: en
+        ? "Screen Ruler is a quick and easy way to measure pixels on your screen."
+        : "屏幕标尺是用于测量屏幕上像素的快速简便方法。";
+    out property <string> ruler-enable-label: en ? "Enable Screen Ruler" : "启用屏幕标尺";
+    out property <string> ruler-hk-desc: en
+        ? "Customize the shortcut to activate Screen Ruler"
+        : "自定义用于激活屏幕标尺的快捷键";
+    out property <string> ruler-default-mode: en ? "Default mode" : "默认模式";
+    out property <[string]> ruler-mode-options: en
+        ? ["None", "Bounds", "Spacing", "Horizontal", "Vertical"]
+        : ["无", "边界", "间距", "水平", "垂直"];
+    out property <[string]> ruler-tool-names: en
+        ? ["Bounds", "Spacing", "Horizontal", "Vertical"]
+        : ["边界", "间距", "水平", "垂直"];
+    out property <string> ruler-sec-measure: en ? "Measurement" : "测量";
+    out property <string> ruler-per-channel: en ? "Detect edges per color channel" : "按颜色通道检测边缘";
+    out property <string> ruler-units: en ? "Additional unit" : "额外度量单位";
+    out property <[string]> ruler-unit-options: en
+        ? ["Pixels only", "Inches", "Centimeters", "Millimeters", "DIP"]
+        : ["仅显示像素", "英寸", "厘米", "毫米", "设备无关像素 (DIP)"];
+    out property <string> ruler-draw-feet: en ? "Draw feet on measurement lines" : "在测量线两端绘制脚标记";
+    out property <string> ruler-line-color: en ? "Line color" : "线条颜色";
+    out property <string> ruler-close-label: en ? "Close" : "关闭";
+
+    // Shortcut Guide settings
+    out property <string> sg-hero-desc: en
+        ? "Displays a screen overlay of keyboard shortcuts for Windows and RustToys."
+        : "显示 Windows 和 RustToys 键盘快捷方式的屏幕覆盖。";
+    out property <string> sg-enable-label: en ? "Enable Shortcut Guide" : "启用快捷键指南";
+    out property <string> sg-sec-shortcuts: en ? "Shortcuts" : "快捷键";
+    out property <string> sg-hk-desc: en
+        ? "Customize the shortcut to activate this module"
+        : "自定义激活此模块的快捷键";
+    out property <string> sg-hold-win-title: en ? "Press and hold Windows key" : "按住 Windows 徽标键";
+    out property <string> sg-hold-win-desc: en
+        ? "Choose the action triggered when holding the Windows key"
+        : "选择按住 Windows 徽标键时会触发的操作";
+    out property <[string]> sg-hold-win-options: en
+        ? ["Disabled", "Show taskbar indicators", "Show Shortcut Guide", "Show both"]
+        : ["禁用", "显示任务栏指示器", "显示快捷键指南", "同时显示两者"];
+    out property <string> sg-hold-duration: en ? "Press duration (ms)" : "按住时长 (毫秒)";
+    out property <string> sg-sec-appearance: gen-sec-appearance;
+    out property <string> sg-pos-title: en ? "Window position" : "窗口位置";
+    out property <string> sg-pos-desc: en
+        ? "Choose where the Shortcut Guide panel opens"
+        : "选择快捷键指南窗口的打开位置";
+    out property <[string]> sg-pos-options: en ? ["Right", "Left"] : ["屏幕右侧", "屏幕左侧"];
+    out property <string> sg-excluded-title: en ? "Excluded apps" : "排除的应用";
+    out property <string> sg-excluded-desc: en
+        ? "One process name per line (e.g. notepad.exe) where Shortcut Guide will not activate"
+        : "每行输入一个进程名（如 notepad.exe），在这些应用中不会激活快捷键指南";
+
+    // Shortcut Guide overlay
+    out property <string> sg-search-placeholder: en ? "Search shortcuts" : "搜索快捷方式";
+    out property <string> sg-tab-windows: "Windows";
+    out property <string> sg-tab-app: "RustToys";
+    out property <string> sg-settings-btn: en ? "Settings" : "设置";
+    out property <string> sg-pinned-title: en ? "Pinned shortcuts" : "已固定的快捷键";
+    out property <string> sg-pinned-empty: en ? "No pinned shortcuts" : "没有固定的快捷方式";
+    out property <string> sg-no-results: en ? "No matching shortcuts" : "未找到匹配的快捷方式";
+
+    // Awake
+    out property <string> awake-hero-desc: en
+        ? "Keep your PC awake without changing your Windows power settings."
+        : "无需更改 Windows 电源设置，即可让电脑保持唤醒。";
+    out property <string> awake-enable-label: en ? "Enable Awake" : "启用唤醒";
+    out property <string> awake-behavior: en ? "Behavior" : "行为";
+    out property <string> awake-mode: en ? "Mode" : "模式";
+    out property <[string]> awake-mode-options: en
+        ? ["Off (Passive)", "Keep awake indefinitely", "Keep awake temporarily"]
+        : ["关闭 (被动)", "无限期保持唤醒", "限时保持唤醒"];
+    out property <string> awake-keep-screen-on: en ? "Keep screen on" : "保持屏幕常亮";
+    out property <string> awake-hours: en ? "Hours" : "小时";
+    out property <string> awake-minutes: en ? "Minutes" : "分钟";
+
+    // Crop And Lock
+    out property <string> crop-hero-desc: en
+        ? "Crop part of a window and keep a live view of it on top of other windows."
+        : "裁剪窗口的一部分，并将实时更新的裁剪区域置顶显示。";
+    out property <string> crop-enable-label: en ? "Enable Crop And Lock" : "启用窗口裁剪器";
+    out property <string> crop-hk-desc: en ? "Select an area of the active window to crop" : "在当前窗口中框选要裁剪的区域";
+    out property <string> crop-overlay-hint: en
+        ? "Drag to crop a live region of this window · Esc or right-click to cancel"
+        : "拖动框选此窗口的实时裁剪区域 · 按 Esc 或右键取消";
+
+    // Mouse Utilities
+    out property <string> mouse-hero-desc: en ? "A collection of mouse utilities." : "鼠标实用工具集合。";
+    out property <string> mouse-appearance: en ? "Appearance" : "外观";
+    out property <string> fmm-desc: en ? "Shine a spotlight on the pointer to find it quickly." : "用聚光灯突出显示鼠标指针的位置。";
+    out property <string> fmm-enable-label: en ? "Enable Find My Mouse" : "启用查找我的鼠标";
+    out property <string> fmm-activation: en ? "Activation method" : "激活方式";
+    out property <[string]> fmm-activation-options: en
+        ? ["Press Left Ctrl twice", "Press Right Ctrl twice", "Shake mouse"]
+        : ["按两次左 Ctrl 键", "按两次右 Ctrl 键", "晃动鼠标"];
+    out property <string> fmm-radius: en ? "Spotlight radius (px)" : "聚光灯半径 (像素)";
+    out property <string> fmm-opacity: en ? "Overlay opacity (%)" : "遮罩不透明度 (%)";
+    out property <string> fmm-bg-color: en ? "Background color" : "背景色";
+    out property <string> fmm-spot-color: en ? "Spotlight color" : "聚光灯颜色";
+    out property <string> fmm-excluded: en ? "Excluded apps (one process name per line)" : "排除的应用（每行一个进程名）";
+    out property <string> hl-desc: en ? "Highlight the pointer or make mouse clicks easier to see." : "突出显示鼠标指针或点击位置。";
+    out property <string> hl-enable-label: en ? "Enable Mouse Highlighter" : "启用鼠标荧光笔";
+    out property <string> hl-hk-desc: en ? "Customize the shortcut to turn this mode on or off" : "自定义用于打开或关闭此模式的快捷键";
+    out property <string> hl-mode-title: en ? "Highlight mode" : "突出显示模式";
+    out property <string> hl-mode-desc: en ? "Choose a highlight style and customize its appearance" : "选择突出显示样式并自定义其外观";
+    out property <[string]> hl-modes: en ? ["Spotlight", "Circle highlight", "Ripple"] : ["聚光灯", "圆形突出显示", "波纹"];
+    out property <string> hl-left-color: en ? "Primary button highlight color" : "主要按钮突出显示颜色";
+    out property <string> hl-right-color: en ? "Secondary button highlight color" : "辅助按钮突出显示颜色";
+    out property <string> hl-always-color: en ? "Always highlight color" : "始终突出显示颜色";
+    out property <string> hl-always-opacity: en ? "Always highlight opacity (%)" : "始终突出显示不透明度 (%)";
+    out property <string> hl-overlay: en ? "Overlay color" : "遮罩颜色";
+    out property <string> hl-radius: en ? "Radius (px)" : "半径 (像素)";
+    out property <string> hl-delay: en ? "Fade delay (ms)" : "淡出延迟 (毫秒)";
+    out property <string> hl-fade-ms: en ? "Fade duration (ms)" : "淡化持续时间 (毫秒)";
+    out property <string> ripple-size: en ? "Ripple size (px)" : "波纹大小 (像素)";
+    out property <string> ripple-intensity: en ? "Ripple intensity (%)" : "波纹强度 (%)";
+    out property <string> ripple-duration: en ? "Ripple duration (ms)" : "波纹持续时间 (毫秒)";
+    out property <string> ripple-drag: en ? "Follow the pointer while dragging" : "拖动时跟随鼠标指针";
+    out property <string> ripple-pulse: en ? "Show a pulse when the right button is released" : "松开右键时显示十字脉冲";
+    out property <string> ch-desc: en ? "Draw crosshairs centered on the mouse pointer." : "以鼠标指针为中心显示十字准星。";
+    out property <string> ch-enable-label: en ? "Enable Mouse Pointer Crosshairs" : "启用鼠标指针十字准星";
+    out property <string> ch-hk-desc: en ? "Show or hide the crosshairs" : "显示或隐藏十字准星";
+    out property <string> ch-color: en ? "Crosshair color" : "准星颜色";
+    out property <string> ch-border-color: en ? "Border color" : "边框颜色";
+    out property <string> ch-center-radius: en ? "Center radius (px)" : "中心半径 (像素)";
+
+    // Color Picker flyout
+    out property <[string]> picker-rgb-labels: en ? ["Red", "Green", "Blue"] : ["红色", "绿色", "蓝色"];
+    out property <[string]> picker-hsv-labels: en
+        ? ["Hue (°)", "Saturation (%)", "Value (%)"]
+        : ["色相 (°)", "饱和度 (%)", "明度 (%)"];
 
     // Hotkey Recording Modal
     out property <string> hk-dlg-title: en ? "Activation shortcut" : "激活快捷方式";
-    out property <string> hk-dlg-desc: en
-        ? "Press a key combination on your keyboard to change this shortcut."
-        : "按键盘上的组合键更改此快捷方式。";
     out property <string> hk-dlg-hint: en
         ? "Only shortcuts starting with the Windows key, Ctrl, Alt, or Shift are allowed."
         : "只能使用以 Windows 键、Ctrl、Alt 或 Shift 开头的快捷方式。";
     out property <string> hk-dlg-waiting: en ? "Waiting for keys..." : "等待按键...";
 
     // Tray Flyout
+    out property <string> flyout-all: en ? "All apps" : "所有程序";
     out property <string> flyout-more: en ? "More" : "更多";
     out property <string> flyout-back: en ? "Back" : "返回";
 

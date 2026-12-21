@@ -1,14 +1,16 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { I18n } from "i18n.slint";
-import { IconCopy, IconDropper, IconSettings, IconClose } from "icons.slint";
+import { Glyphs, FluentIcon } from "icons.slint";
+import { CaptionButton, WindowDragArea } from "components.slint";
 import { ColorFormatRow, HistorySwatch, ShadeItem } from "types.slint";
 
-/// Minimal frameless Color Picker Editor
+/// Minimal frameless Color Picker Editor aligned with PowerToys Color Picker.
 export component ColorEditorWindow inherits Window {
     title: I18n.mod-cp;
     icon: @image-url("../assets/icons/color_picker.png");
     default-font-family: Theme.font;
+    default-font-weight: Theme.body-weight;
     default-font-size: Theme.body;
     no-frame: true;
     width: 416px;
@@ -29,29 +31,13 @@ export component ColorEditorWindow inherits Window {
     VerticalLayout {
         spacing: 0px;
 
-        // Top minimal frameless titlebar (icon + "颜色选取器" + close X only, matching Screenshot 9)
+        // Frameless titlebar
         Rectangle {
             height: 38px;
             background: Theme.bg-chrome;
 
-            TouchArea {
-                property <bool> armed: false;
-                property <length> dx: 0px;
-                property <length> dy: 0px;
-                pointer-event(ev) => {
-                    if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
-                        self.armed = true;
-                        self.dx = self.mouse-x;
-                        self.dy = self.mouse-y;
-                    } else if (ev.kind == PointerEventKind.move && self.armed && self.pressed) {
-                        if (abs(self.mouse-x - self.dx) > 4px || abs(self.mouse-y - self.dy) > 4px) {
-                            self.armed = false;
-                            root.drag-window();
-                        }
-                    } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
-                        self.armed = false;
-                    }
-                }
+            WindowDragArea {
+                drag-requested => { root.drag-window(); }
             }
 
             HorizontalLayout {
@@ -72,29 +58,20 @@ export component ColorEditorWindow inherits Window {
                     text: I18n.mod-cp;
                     color: Theme.text-primary;
                     font-size: Theme.caption;
+                    font-weight: Theme.body-weight;
                     vertical-alignment: center;
                 }
             }
 
-            // Single close X button
-            Rectangle {
-                x: parent.width - 44px;
+            CaptionButton {
+                x: parent.width - self.width;
                 y: 0px;
-                width: 44px;
-                height: 36px;
-                background: cls-ta.has-hover ? Theme.close-hover : transparent;
-                IconClose {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    stroke-color: cls-ta.has-hover ? #ffffff : Theme.text-primary;
-                }
-                cls-ta := TouchArea {
-                    clicked => { root.close-window(); }
-                }
+                kind: 2;
+                clicked => { root.close-window(); }
             }
         }
 
-        // Action row: [Pick] button + horizontal circle history swatches + settings gear (exact Screenshot 9)
+        // Action row: Pick button + history swatches + settings gear
         Rectangle {
             height: 54px;
             background: Theme.bg-chrome;
@@ -109,26 +86,32 @@ export component ColorEditorWindow inherits Window {
                     spacing: 16px;
                     horizontal-stretch: 1;
 
-                    // Pick button
                     Rectangle {
                         width: 78px;
                         height: 32px;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 4px;
-                        background: pick-ta.has-hover ? Theme.bg-card-hover : Theme.bg-card;
+                        border-radius: Theme.radius-control;
+                        background: pick-ta.pressed ? Theme.bg-nav-pressed
+                            : (pick-ta.has-hover ? Theme.bg-card-hover : Theme.bg-card);
                         border-width: 1px;
                         border-color: Theme.border-card;
+                        animate background { duration: Theme.anim-fast; }
 
                         HorizontalLayout {
                             padding-left: 10px;
                             padding-right: 10px;
                             spacing: 6px;
                             alignment: center;
-                            IconDropper { y: (parent.height - self.height) / 2; }
+                            FluentIcon {
+                                glyph: Glyphs.eyedropper;
+                                icon-size: 14px;
+                                y: (parent.height - self.height) / 2;
+                            }
                             Text {
                                 text: I18n.editor-pick;
                                 color: Theme.text-primary;
-                                font-size: 13px;
+                                font-size: Theme.body;
+                                font-weight: Theme.body-weight;
                                 vertical-alignment: center;
                             }
                         }
@@ -139,10 +122,10 @@ export component ColorEditorWindow inherits Window {
                         }
                     }
 
-                    // Horizontal circular history swatches with subtle double-ring selection
                     HorizontalLayout {
                         spacing: 10px;
                         alignment: start;
+
                         for item in root.history: Rectangle {
                             width: 26px;
                             height: 26px;
@@ -161,6 +144,7 @@ export component ColorEditorWindow inherits Window {
                                 background: item.color;
                                 border-width: 1px;
                                 border-color: Theme.border-strong;
+                                animate width { duration: Theme.anim-fast; }
                             }
 
                             TouchArea {
@@ -171,14 +155,17 @@ export component ColorEditorWindow inherits Window {
                     }
                 }
 
-                // Single Settings Gear icon
                 Rectangle {
                     width: 32px;
                     height: 32px;
                     y: (parent.height - self.height) / 2;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-control;
                     background: set-ta.has-hover ? Theme.bg-nav-hover : transparent;
-                    IconSettings {
+                    animate background { duration: Theme.anim-fast; }
+
+                    FluentIcon {
+                        glyph: Glyphs.settings;
+                        icon-size: 16px;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
                     }
@@ -195,13 +182,12 @@ export component ColorEditorWindow inherits Window {
             background: Theme.border-subtle;
         }
 
-        // Body: Left vertical 5-step Shade Capsule + Right Format Cards (exact Screenshot 9)
+        // Body: 5-step Shade Capsule + Format Rows
         HorizontalLayout {
             padding: 16px;
             spacing: 14px;
             vertical-stretch: 1;
 
-            // Thin vertical shade bar (22px wide, matching Screenshot 9)
             Rectangle {
                 width: 22px;
                 border-radius: 5px;
@@ -222,18 +208,19 @@ export component ColorEditorWindow inherits Window {
                 }
             }
 
-            // Clean Format Rows (HEX, RGB, HSL by default)
             ScrollView {
                 horizontal-stretch: 1;
                 VerticalLayout {
-                    spacing: 10px;
+                    spacing: 8px;
                     alignment: start;
+
                     for row in root.format-rows: Rectangle {
                         height: 50px;
                         background: row-ta.has-hover ? Theme.bg-card-hover : Theme.bg-card;
-                        border-radius: 6px;
+                        border-radius: Theme.radius-card;
                         border-width: 1px;
                         border-color: Theme.border-card;
+                        animate background { duration: Theme.anim-fast; }
 
                         row-ta := TouchArea {
                             mouse-cursor: pointer;
@@ -253,13 +240,15 @@ export component ColorEditorWindow inherits Window {
                                     text: row.label;
                                     width: 44px;
                                     color: Theme.text-primary;
-                                    font-size: 13px;
+                                    font-size: Theme.caption;
+                                    font-weight: Theme.heading-weight;
                                     vertical-alignment: center;
                                 }
                                 Text {
                                     text: row.value;
                                     color: Theme.text-secondary;
                                     font-size: Theme.body;
+                                    font-weight: Theme.body-weight;
                                     vertical-alignment: center;
                                 }
                             }
@@ -268,9 +257,13 @@ export component ColorEditorWindow inherits Window {
                                 width: 32px;
                                 height: 32px;
                                 y: (parent.height - self.height) / 2;
-                                border-radius: 4px;
+                                border-radius: Theme.radius-control;
                                 background: copy-ta.has-hover ? Theme.bg-nav-hover : transparent;
-                                IconCopy {
+                                animate background { duration: Theme.anim-fast; }
+
+                                FluentIcon {
+                                    glyph: Glyphs.copy;
+                                    icon-size: 14px;
                                     x: (parent.width - self.width) / 2;
                                     y: (parent.height - self.height) / 2;
                                 }

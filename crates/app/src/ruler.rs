@@ -1,6 +1,6 @@
-use crate::{apply_win11_chrome, rgb_to_slint, slint_hwnd};
+use crate::{apply_theme, apply_win11_chrome, rgb_to_slint, slint_hwnd, sync_window_dark_frame};
 use rusttoys_core::ScreenRulerSettings;
-use rusttoys_ui::{I18n, RulerMark, RulerWindow, Theme};
+use rusttoys_ui::{I18n, RulerMark, RulerToolbarWindow, RulerWindow, Theme};
 use rusttoys_winapi::{
     clipboard::copy_text_to_clipboard,
     screen::{self, Display},
@@ -15,31 +15,39 @@ use slint::winit_030::{
 };
 use slint::{
     CloseRequestResponse, ComponentHandle, Image, PhysicalPosition, PhysicalSize, Rgba8Pixel,
-    SharedPixelBuffer, Timer, TimerMode, VecModel,
+    SharedPixelBuffer, Timer, VecModel, Window,
 };
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Duration,
+};
 
 thread_local! {
     // Slint invokes the global window attributes hook during adapter creation.
-    pub(crate) static CREATING_OVERLAY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(crate) static CREATING_OVERLAY: Cell<Option<(i32, i32, u32, u32)>> = const { Cell::new(None) };
+    static NEXT_SESSION_ID: Cell<u64> = const { Cell::new(1) };
     static ACTIVE: RefCell<Option<Session>> = const { RefCell::new(None) };
 }
 
 const INITIAL_TOLERANCE: u8 = 30;
 
 struct Session {
+    id: u64,
+    overlay_gen: u64,
     tolerance: u8,
     cfg: ScreenRulerSettings,
     en: bool,
     dark: bool,
+    toolbar: RulerToolbarWindow,
+    toolbar_excluded: bool,
     surfaces: Vec<Surface>,
-    prepare_timer: Timer,
-    creation_hook: Option<screen::OverlayCreationHook>,
 }
+
 struct Surface {
     view: RulerWindow,
     display: Display,
-    frame: Option<SharedPixelBuffer<Rgba8Pixel>>,
+    frame: SharedPixelBuffer<Rgba8Pixel>,
     origin: Option<(i32, i32)>,
     cursor: Option<(i32, i32)>,
     pins: Rc<VecModel<RulerMark>>,
@@ -166,21 +174,12 @@ fn edges(
 }
 
 impl Surface {
-    fn capture(&mut self) {
-        let d = self.display;
-        let mut frame = SharedPixelBuffer::<Rgba8Pixel>::new(d.width, d.height);
-        frame.make_mut_bytes().copy_from_slice(&d.capture_rgba());
-        self.view
-            .set_desktop(Image::from_rgba8_premultiplied(frame.clone()));
-        self.frame = Some(frame);
-    }
-
     fn measure(&self, cfg: &ScreenRulerSettings, tolerance: u8) -> Option<Bounds> {
         let (x, y) = self.cursor?;
         let b = if cfg.mode == 1 {
             Bounds::between(self.origin?, (x, y))
         } else {
-            edges(self.frame.as_ref()?, (x, y), cfg, tolerance)
+            edges(&self.frame, (x, y), cfg, tolerance)
         };
         let scale = self.view.window().scale_factor();
         let logical = |v: i32| v as f32 / scale;
@@ -213,12 +212,16 @@ impl Surface {
 fn pointer(index: usize, kind: i32, x: f32, y: f32) {
     ACTIVE.with_borrow_mut(|slot| {
         let Some(s) = slot else { return };
-        if s.cfg.mode == 0 {
+        if kind == 3 {
+            select(0);
             return;
         }
         let Some(surface) = s.surfaces.get_mut(index) else {
             return;
         };
+        if surface.origin.is_none() && (kind == 2 || kind == 0 && s.cfg.mode == 1) {
+            return;
+        }
         let d = surface.display;
         let scale = surface.view.window().scale_factor();
         let point = (
@@ -233,18 +236,21 @@ fn pointer(index: usize, kind: i32, x: f32, y: f32) {
             return;
         };
         if kind == 2 && surface.origin.take().is_some() {
-            let _ = copy_text_to_clipboard(&bounds.label(
+            if let Err(error) = copy_text_to_clipboard(&bounds.label(
                 s.cfg.mode,
                 s.cfg.units,
                 d,
                 LabelStyle::Clipboard,
-            ));
+            )) {
+                report_failure(error);
+                return;
+            }
             if screen::ruler_modifiers().1 {
                 surface.pins.push(surface.view.get_current());
                 surface.view.set_measuring(false);
                 surface.cursor = None;
             } else {
-                select(-1);
+                select(0);
             }
         }
     });
@@ -263,31 +269,41 @@ fn wheel(delta: i32) {
     });
 }
 
-fn wire(view: &RulerWindow, index: usize) {
-    view.on_select_tool(select);
-    view.on_pointer(move |kind, x, y| pointer(index, kind, x, y));
-    view.on_wheel(wheel);
-    let weak = view.as_weak();
-    view.on_drag_bar(move || {
-        if let Some(v) = weak.upgrade() {
-            let _ = v.window().with_winit_window(|w| w.drag_window());
-        }
-    });
-    view.window().on_close_requested(|| {
+fn wire(window: &Window, index: Option<usize>) {
+    window.on_close_requested(|| {
         select(-1);
         CloseRequestResponse::KeepWindowShown
     });
-    view.window().on_winit_window_event(move |_, ev| {
-        if let WindowEvent::CursorLeft { .. } = ev {
-            ACTIVE.with(|state| {
-                if let Ok(mut slot) = state.try_borrow_mut()
-                    && let Some(a) = slot.as_mut().and_then(|s| s.surfaces.get_mut(index))
-                    && a.origin.is_none()
-                {
-                    a.cursor = None;
-                    a.view.set_measuring(false);
-                }
-            });
+    window.on_winit_window_event(move |_, ev| {
+        if let Some(index) = index {
+            match ev {
+                WindowEvent::CursorLeft { .. } => ACTIVE.with(|state| {
+                    if let Ok(mut slot) = state.try_borrow_mut()
+                        && let Some(s) = slot.as_mut()
+                        && let Some(surface) = s.surfaces.get_mut(index)
+                        && surface.origin.is_none()
+                    {
+                        surface.cursor = None;
+                        if s.cfg.mode >= 2 {
+                            surface.view.set_measuring(false);
+                        }
+                    }
+                }),
+                WindowEvent::Focused(true)
+                | WindowEvent::MouseInput {
+                    state: ElementState::Pressed,
+                    ..
+                } => ACTIVE.with(|state| {
+                    if let Ok(slot) = state.try_borrow()
+                        && let Some(s) = slot.as_ref()
+                        && s.surfaces.len() > 1
+                        && let Some(hwnd) = slint_hwnd(s.toolbar.window())
+                    {
+                        screen::keep_toolbar_above(hwnd, None);
+                    }
+                }),
+                _ => {}
+            }
         }
         if let WindowEvent::KeyboardInput { event, .. } = ev
             && event.state == ElementState::Pressed
@@ -295,7 +311,13 @@ fn wire(view: &RulerWindow, index: usize) {
             && let PhysicalKey::Code(key) = event.physical_key
         {
             if key == KeyCode::Escape {
-                select(-1);
+                ACTIVE.with_borrow(|slot| {
+                    if let Some(s) = slot
+                        && (s.cfg.mode > 0 || !s.surfaces.is_empty())
+                    {
+                        select(0);
+                    }
+                });
                 return EventResult::PreventDefault;
             }
             if screen::ruler_modifiers().0 {
@@ -315,130 +337,222 @@ fn wire(view: &RulerWindow, index: usize) {
 }
 
 impl Session {
-    fn open(&mut self) {
-        let cursor = screen::get_cursor_pos();
-        let mut displays = screen::displays();
-        displays.sort_by_key(|d| !d.contains(cursor));
-        let toolbar = self.cfg.mode == 0;
-        if toolbar {
-            displays.truncate(1);
-        }
-        if displays.is_empty() {
-            select(-1);
-            return;
-        }
-        if !toolbar {
-            self.creation_hook = screen::OverlayCreationHook::install();
-        }
-        for d in displays {
-            CREATING_OVERLAY.set(!toolbar);
-            let view = RulerWindow::new();
-            if let Ok(v) = &view {
-                // Force lazy adapter initialization while the hook is scoped.
-                let _ = v.window();
+    fn open(
+        cfg: ScreenRulerSettings,
+        en: bool,
+        dark: bool,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let cursor = screen::get_cursor_pos()?;
+        let d = screen::displays()
+            .into_iter()
+            .max_by_key(|d| d.contains(cursor))
+            .ok_or("No display available")?;
+        let id = NEXT_SESSION_ID.get();
+        NEXT_SESSION_ID.set(id.wrapping_add(1));
+
+        let toolbar = RulerToolbarWindow::new()?;
+        apply_theme(toolbar.global::<Theme>(), dark);
+        toolbar.global::<I18n>().set_en(en);
+        toolbar.set_mode(cfg.mode.into());
+        toolbar.on_select_tool(select);
+        wire(toolbar.window(), None);
+        let weak = toolbar.as_weak();
+        toolbar.on_drag_bar(move || {
+            if let Some(toolbar) = weak.upgrade() {
+                let _ = toolbar.window().with_winit_window(|w| w.drag_window());
             }
-            CREATING_OVERLAY.set(false);
-            let Ok(v) = view else {
-                select(-1);
+        });
+        let w = (214.0 * d.scale).round() as u32;
+        toolbar.window().set_position(PhysicalPosition::new(
+            d.x + (d.width as i32 - w as i32) / 2,
+            d.y + (16.0 * d.scale).round() as i32,
+        ));
+
+        let bar = toolbar.clone_strong();
+        slint::spawn_local(async move {
+            let window = bar.window();
+            let native = window.winit_window().await;
+            let alive = ACTIVE.with_borrow(|slot| slot.as_ref().is_some_and(|s| s.id == id));
+            if !alive {
                 return;
+            }
+            let native = match native {
+                Ok(w) => w,
+                Err(error) => return report_failure(error),
             };
-            v.global::<Theme>().invoke_apply_dark(self.dark);
-            v.global::<I18n>().set_en(self.en);
-            v.set_mode(self.cfg.mode as i32);
-            v.set_ink(rgb_to_slint(self.cfg.line_color));
-            v.set_feet(self.cfg.feet);
-            v.set_stroke(1. / d.scale);
+            native.set_skip_taskbar(true);
+            apply_win11_chrome(window, false);
+            sync_window_dark_frame(window, dark);
+            let excluded = slint_hwnd(window).is_some_and(screen::exclude_toolbar_from_capture);
+            if let Err(error) = bar.show() {
+                report_failure(error);
+                return;
+            }
+            ACTIVE.with_borrow_mut(|slot| {
+                if let Some(s) = slot
+                    && s.id == id
+                {
+                    s.toolbar_excluded = excluded;
+                    if s.cfg.mode > 0 {
+                        if let Err(error) = s.open_overlays() {
+                            report_failure(error);
+                        }
+                    } else {
+                        native.focus_window();
+                    }
+                }
+            });
+        })?;
+        Ok(Self {
+            id,
+            overlay_gen: 0,
+            tolerance: INITIAL_TOLERANCE,
+            cfg,
+            en,
+            dark,
+            toolbar,
+            toolbar_excluded: false,
+            surfaces: Vec::new(),
+        })
+    }
+
+    fn open_overlays(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        self.overlay_gen = self.overlay_gen.wrapping_add(1);
+        let generation = self.overlay_gen;
+        let window = self.toolbar.window();
+        let pos = window.position();
+        let size = window.size();
+        let center = (
+            pos.x + size.width as i32 / 2,
+            pos.y + size.height as i32 / 2,
+        );
+        let mut displays = screen::displays();
+        if displays.is_empty() {
+            return Err("No display available".into());
+        }
+        displays.sort_by_key(|d| d.contains(center));
+
+        if !self.toolbar_excluded {
+            self.toolbar.hide()?;
+        }
+        screen::flush_compositor();
+        let hook = screen::OverlayCreationHook::install();
+        let mut views = Vec::new();
+        for d in displays {
+            CREATING_OVERLAY.set(Some((d.x, d.y, d.width, d.height)));
+            let view = RulerWindow::new().inspect(|view| {
+                // Slint computes the initial logical geometry before Winit reports the DPI.
+                let window = view.window();
+                window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
+                    scale_factor: d.scale,
+                });
+                window.set_size(PhysicalSize::new(d.width, d.height));
+            });
+            CREATING_OVERLAY.set(None);
+            let view = view?;
+            apply_theme(view.global::<Theme>(), self.dark);
+            view.global::<I18n>().set_en(self.en);
+            view.set_mode(self.cfg.mode.into());
+            view.set_ink(rgb_to_slint(self.cfg.line_color));
+            view.set_feet(self.cfg.feet);
+            view.set_stroke(1. / d.scale);
             let pins = Rc::new(VecModel::default());
-            v.set_pinned(pins.clone().into());
-            wire(&v, self.surfaces.len());
-            let mut a = Surface {
+            view.set_pinned(pins.clone().into());
+            let index = self.surfaces.len();
+            wire(view.window(), Some(index));
+            view.on_pointer(move |kind, x, y| pointer(index, kind, x, y));
+            view.on_wheel(wheel);
+            let mut frame = SharedPixelBuffer::new(d.width, d.height);
+            frame.make_mut_bytes().copy_from_slice(&d.capture_rgba()?);
+            view.set_desktop(Image::from_rgba8_premultiplied(frame.clone()));
+            views.push(view.clone_strong());
+            self.surfaces.push(Surface {
                 display: d,
-                view: v,
-                frame: None,
+                view,
+                frame,
                 cursor: None,
                 origin: None,
                 pins,
-            };
-            if !toolbar {
-                a.capture();
-            }
-            self.surfaces.push(a);
-        }
-        // Capture every display before showing the first overlay.
-        for a in self.surfaces.iter_mut().rev() {
-            let d = a.display;
-            let (width, height, x, y) = if toolbar {
-                let w = (a.view.get_bar_width() * d.scale).round() as u32;
-                (
-                    w,
-                    (a.view.get_bar_height() * d.scale).round() as u32,
-                    d.x + (d.width as i32 - w as i32) / 2,
-                    d.y + (16. * d.scale) as i32,
-                )
-            } else {
-                (d.width, d.height, d.x, d.y)
-            };
-            let window = a.view.window();
-            let pos = PhysicalPosition::new(x, y);
-            let size = PhysicalSize::new(width, height);
-            window.set_position(pos);
-            window.set_size(size);
-            if a.view.show().is_err() {
-                select(-1);
-                return;
-            }
-        }
-        // Winit may defer native window creation until the next event loop turn.
-        let mut attempts = 0;
-        self.prepare_timer
-            .start(TimerMode::Repeated, Duration::from_millis(25), move || {
-                ACTIVE.with_borrow_mut(|slot| {
-                    let Some(s) = slot else { return };
-                    if s.surfaces
-                        .iter()
-                        .any(|a| slint_hwnd(a.view.window()).is_none())
-                    {
-                        attempts += 1;
-                        if attempts >= 40 {
-                            select(-1);
-                        }
-                        return;
-                    }
-                    s.prepare_timer.stop();
-                    s.prepare();
-                });
             });
+        }
+        if !self.toolbar_excluded {
+            self.toolbar.show()?;
+        }
+
+        // Winit creates the HWNDs on the next event-loop turn. Show the toolbar's
+        // monitor last, with ownership already established before it becomes visible.
+        let id = self.id;
+        let toolbar = self.toolbar.as_weak();
+        slint::spawn_local(async move {
+            let _hook = hook;
+            for (i, view) in views.iter().enumerate() {
+                let native = view.window().winit_window().await;
+                let alive = ACTIVE.with_borrow(|slot| {
+                    slot.as_ref()
+                        .is_some_and(|s| s.id == id && s.overlay_gen == generation)
+                });
+                if !alive {
+                    return;
+                }
+                let native = match native {
+                    Ok(w) => w,
+                    Err(error) => return report_failure(error),
+                };
+                let Some(toolbar) = toolbar.upgrade() else {
+                    return;
+                };
+                let owner = i + 1 == views.len();
+                if let Some(hwnd) = slint_hwnd(view.window()) {
+                    screen::prepare_measurement_window(hwnd);
+                    if owner && let Some(bar) = slint_hwnd(toolbar.window()) {
+                        screen::keep_toolbar_above(bar, Some(hwnd));
+                    }
+                }
+                if let Err(error) = view.show() {
+                    report_failure(error);
+                    return;
+                }
+                if owner {
+                    native.focus_window();
+                }
+            }
+        })?;
+        Ok(())
     }
 
-    fn prepare(&mut self) {
-        self.creation_hook = None;
-        let toolbar = self.cfg.mode == 0;
-        for a in &mut self.surfaces {
-            let window = a.view.window();
-            let _ = window.with_winit_window(|w| {
-                w.set_skip_taskbar(true);
-                w.set_undecorated_shadow(toolbar);
-            });
-            if toolbar {
-                apply_win11_chrome(window, true);
-            } else if let Some(hwnd) = slint_hwnd(window) {
-                screen::prepare_measurement_window(hwnd);
-                let d = a.display;
-                window.set_size(PhysicalSize::new(d.width, d.height));
-                window.set_position(PhysicalPosition::new(d.x, d.y));
-            }
-            a.view.set_stroke(1. / window.scale_factor());
-        }
-        if let Some(a) = self.surfaces.first() {
-            let _ = a.view.window().with_winit_window(|w| w.focus_window());
+    fn detach_toolbar(&self) {
+        // Windows can hide or destroy an owned toolbar along with its overlay.
+        if !self.surfaces.is_empty()
+            && let Some(bar) = slint_hwnd(self.toolbar.window())
+        {
+            screen::detach_toolbar_owner(bar);
         }
     }
-    fn hide(&mut self) {
-        self.prepare_timer.stop();
-        for a in self.surfaces.drain(..) {
-            let _ = a.view.hide();
+
+    fn stop_measuring(&mut self) {
+        self.overlay_gen = self.overlay_gen.wrapping_add(1);
+        self.cfg.mode = 0;
+        self.tolerance = INITIAL_TOLERANCE;
+        self.toolbar.set_mode(0);
+        self.detach_toolbar();
+        for surface in self.surfaces.drain(..) {
+            crate::hide_window(&surface.view);
         }
     }
+
+    fn hide(&self) {
+        self.detach_toolbar();
+        crate::hide_window(&self.toolbar);
+        for surface in &self.surfaces {
+            crate::hide_window(&surface.view);
+        }
+    }
+}
+
+fn report_failure(error: impl std::fmt::Display) {
+    select(-1);
+    let message = error.to_string();
+    Timer::single_shot(Duration::ZERO, move || rusttoys_winapi::show_error(message));
 }
 
 // Defer changes until the pointer/key event has finished dispatching.
@@ -451,70 +565,41 @@ fn select(mode: i32) {
                 *slot = None;
                 return;
             }
-            if s.cfg.mode == 0 {
-                s.cfg.mode = mode as u8;
-                // Keep the toolbar visible through the transition without
-                // baking it into the captured desktop.
-                if s.surfaces
-                    .first()
-                    .and_then(|a| slint_hwnd(a.view.window()))
-                    .is_some_and(screen::exclude_toolbar_from_capture)
-                {
-                    s.prepare_timer.stop();
-                    let toolbar = std::mem::take(&mut s.surfaces);
-                    s.open();
-                    Timer::single_shot(Duration::from_millis(50), move || {
-                        for a in toolbar {
-                            let _ = a.view.hide();
-                        }
-                    });
-                    return;
+            if mode == 0 || (s.cfg.mode == mode as u8 && !s.surfaces.is_empty()) {
+                s.stop_measuring();
+                return;
+            }
+            s.cfg.mode = mode as u8;
+            s.toolbar.set_mode(mode);
+            if s.surfaces.is_empty() {
+                if let Err(error) = s.open_overlays() {
+                    report_failure(error);
                 }
-                s.hide();
-                // Allow the compositor to remove the toolbar from the snapshot.
-                Timer::single_shot(Duration::from_millis(65), || {
-                    ACTIVE.with_borrow_mut(|slot| {
-                        if let Some(s) = slot
-                            && s.surfaces.is_empty()
-                        {
-                            s.open();
-                        }
-                    });
-                });
-            } else {
-                s.cfg.mode = mode as u8;
-                for a in &mut s.surfaces {
-                    a.view.set_mode(mode);
-                    a.origin = None;
-                    a.view.set_measuring(false);
-                    a.measure(&s.cfg, s.tolerance);
-                }
+                return;
+            }
+            for surface in &mut s.surfaces {
+                surface.view.set_mode(mode);
+                surface.origin = None;
+                surface.view.set_measuring(false);
+                surface.measure(&s.cfg, s.tolerance);
             }
         });
     });
 }
 
-pub fn toggle(mut cfg: ScreenRulerSettings, en: bool, dark: bool) {
+pub fn toggle(cfg: ScreenRulerSettings, en: bool, dark: bool) {
     ACTIVE.with_borrow_mut(|slot| {
-        if let Some(mut existing) = slot.take() {
+        if let Some(existing) = slot.take() {
             existing.hide();
             return;
         }
         if !cfg.enabled {
             return;
         }
-        cfg.mode = cfg.mode.min(4);
-        let mut s = Session {
-            tolerance: INITIAL_TOLERANCE,
-            cfg,
-            en,
-            dark,
-            surfaces: Vec::new(),
-            prepare_timer: Timer::default(),
-            creation_hook: None,
-        };
-        s.open();
-        *slot = Some(s);
+        match Session::open(cfg, en, dark) {
+            Ok(session) => *slot = Some(session),
+            Err(error) => rusttoys_winapi::show_error(error),
+        }
     });
 }
 

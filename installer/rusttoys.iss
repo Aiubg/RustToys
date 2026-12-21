@@ -1,9 +1,9 @@
-﻿; RustToys Inno Setup 6 Installer Script
+; RustToys Inno Setup 6 Installer Script
 ; Compile via:
-;   ISCC.exe /DMyAppVersion=0.2.0 /DMyOutputBaseFilename=RustToys-v0.2.0-x64-setup installer\rusttoys.iss
+;   ISCC.exe /DMyAppVersion=0.3.0 /DMyOutputBaseFilename=RustToys-v0.3.0-x64-setup installer\rusttoys.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.0"
+  #define MyAppVersion "0.3.0"
 #endif
 
 #ifndef MyOutputBaseFilename
@@ -84,10 +84,14 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 
 [Code]
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  RunKey, Command, InstalledExe: String;
 begin
-  if CurUninstallStep = usPostUninstall then
-  begin
-    // Remove autostart entry if the user enabled "Run at startup" inside RustToys
-    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'RustToys');
-  end;
+  if CurUninstallStep <> usPostUninstall then Exit;
+  RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
+  if not RegQueryStringValue(HKEY_CURRENT_USER, RunKey, 'RustToys', Command) then Exit;
+  InstalledExe := ExpandConstant('{app}\{#MyAppExeName}');
+  if CompareText(RemoveQuotes(Command), InstalledExe) <> 0 then Exit;
+  if not RegDeleteValue(HKEY_CURRENT_USER, RunKey, 'RustToys') then
+    Log('Could not remove the RustToys startup entry');
 end;

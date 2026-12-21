@@ -1,7 +1,7 @@
 use crate::color::{ColorFormat, RgbColor};
 use serde::{Deserialize, Serialize};
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 /// Modifier bitflags compatible with Win32 `MOD_*` constants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -91,6 +91,17 @@ pub fn vk_to_name(vk: u32) -> String {
         0xBE => ".".into(),
         0xBF => "/".into(),
         0x60..=0x69 => format!("Num{}", vk - 0x60),
+        0x6A => "Num*".into(),
+        0x6B => "Num+".into(),
+        0x6D => "Num-".into(),
+        0x6E => "Num.".into(),
+        0x6F => "Num/".into(),
+        0x13 => "Pause".into(),
+        0x14 => "Caps Lock".into(),
+        0x2C => "PrtSc".into(),
+        0x5D => "Menu".into(),
+        0x90 => "Num Lock".into(),
+        0x91 => "Scroll Lock".into(),
         _ => format!("VK(0x{:02X})", vk),
     }
 }
@@ -113,7 +124,7 @@ pub enum ThemePreference {
     Dark,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GeneralSettings {
     pub run_at_startup: bool,
@@ -139,7 +150,7 @@ impl Default for GeneralSettings {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AlwaysOnTopSettings {
     pub enabled: bool,
@@ -188,7 +199,7 @@ pub enum ColorPickerActivation {
     PickOnly,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ColorPickerSettings {
     pub enabled: bool,
@@ -228,7 +239,7 @@ impl ColorPickerSettings {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ScreenRulerSettings {
     pub enabled: bool,
@@ -256,6 +267,188 @@ impl Default for ScreenRulerSettings {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShortcutGuideHoldAction {
+    Disabled,
+    #[default]
+    ShowTaskbarIndicators,
+    ShowShortcutGuide,
+    ShowBoth,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShortcutGuidePosition {
+    Left,
+    #[default]
+    Right,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShortcutGuideSettings {
+    pub enabled: bool,
+    pub hotkey: HotkeySpec,
+    pub hold_win_action: ShortcutGuideHoldAction,
+    pub hold_duration_ms: u32,
+    pub window_position: ShortcutGuidePosition,
+    pub excluded_apps: Vec<String>,
+    pub pinned_shortcuts: Vec<String>,
+}
+
+impl Default for ShortcutGuideSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            // Win + Shift + /
+            hotkey: HotkeySpec::new(Modifiers::new(true, false, false, true), 0xBF),
+            hold_win_action: ShortcutGuideHoldAction::ShowTaskbarIndicators,
+            hold_duration_ms: 900,
+            window_position: ShortcutGuidePosition::Right,
+            excluded_apps: Vec::new(),
+            pinned_shortcuts: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AwakeMode {
+    Off,
+    #[default]
+    Indefinite,
+    Timed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "snake_case")]
+pub struct AwakeSettings {
+    pub enabled: bool,
+    pub mode: AwakeMode,
+    pub keep_screen_on: bool,
+    pub interval_hours: u32,
+    pub interval_minutes: u32,
+}
+
+impl Default for AwakeSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            mode: AwakeMode::Indefinite,
+            keep_screen_on: true,
+            interval_hours: 1,
+            interval_minutes: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "snake_case")]
+pub struct CropAndLockSettings {
+    pub enabled: bool,
+    pub hotkey: HotkeySpec,
+}
+
+impl Default for CropAndLockSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            hotkey: HotkeySpec::new(Modifiers::new(true, true, false, true), 0x54),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindMyMouseActivation {
+    #[default]
+    LeftCtrlTwice,
+    RightCtrlTwice,
+    ShakeMouse,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HighlightMode {
+    Spotlight,
+    #[default]
+    Circle,
+    Ripple,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "snake_case")]
+pub struct MouseUtilitiesSettings {
+    pub find_my_mouse_enabled: bool,
+    pub fmm_activation: FindMyMouseActivation,
+    pub fmm_spotlight_radius: u32,
+    pub fmm_overlay_opacity: u8,
+    pub fmm_bg_color: RgbColor,
+    pub fmm_spotlight_color: RgbColor,
+    pub fmm_excluded_apps: Vec<String>,
+    pub highlighter_enabled: bool,
+    pub highlighter_hotkey: HotkeySpec,
+    pub highlighter_mode: HighlightMode,
+    pub highlighter_always_color: RgbColor,
+    pub highlighter_always_opacity: u8,
+    pub highlighter_delay_ms: u32,
+    pub ripple_size: u32,
+    pub ripple_intensity: u8,
+    pub ripple_duration_ms: u32,
+    pub ripple_drag: bool,
+    pub ripple_release_pulse: bool,
+    pub highlighter_left_color: RgbColor,
+    pub highlighter_right_color: RgbColor,
+    pub highlighter_opacity: u8,
+    pub highlighter_radius: u32,
+    pub highlighter_fade_ms: u32,
+    pub crosshairs_enabled: bool,
+    pub crosshairs_hotkey: HotkeySpec,
+    pub crosshairs_color: RgbColor,
+    pub crosshairs_opacity: u8,
+    pub crosshairs_thickness: u32,
+    pub crosshairs_center_radius: u32,
+    pub crosshairs_border_color: RgbColor,
+}
+
+impl Default for MouseUtilitiesSettings {
+    fn default() -> Self {
+        Self {
+            find_my_mouse_enabled: true,
+            fmm_activation: FindMyMouseActivation::LeftCtrlTwice,
+            fmm_spotlight_radius: 100,
+            fmm_overlay_opacity: 50,
+            fmm_bg_color: RgbColor::new(0, 0, 0),
+            fmm_spotlight_color: RgbColor::new(255, 255, 255),
+            fmm_excluded_apps: Vec::new(),
+            highlighter_enabled: false,
+            highlighter_hotkey: HotkeySpec::new(Modifiers::new(true, false, false, true), 0x48),
+            highlighter_mode: HighlightMode::Circle,
+            highlighter_always_color: RgbColor::new(0, 0, 0),
+            highlighter_always_opacity: 0,
+            highlighter_delay_ms: 400,
+            ripple_size: 48,
+            ripple_intensity: 100,
+            ripple_duration_ms: 450,
+            ripple_drag: true,
+            ripple_release_pulse: true,
+            highlighter_left_color: RgbColor::new(217, 255, 84),
+            highlighter_right_color: RgbColor::new(89, 214, 255),
+            highlighter_opacity: 50,
+            highlighter_radius: 30,
+            highlighter_fade_ms: 400,
+            crosshairs_enabled: false,
+            crosshairs_hotkey: HotkeySpec::new(Modifiers::new(true, false, true, false), 0x50),
+            crosshairs_color: RgbColor::new(255, 0, 0),
+            crosshairs_opacity: 75,
+            crosshairs_thickness: 5,
+            crosshairs_center_radius: 20,
+            crosshairs_border_color: RgbColor::new(255, 255, 255),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
@@ -263,52 +456,118 @@ pub struct AppConfig {
     pub always_on_top: AlwaysOnTopSettings,
     pub color_picker: ColorPickerSettings,
     pub screen_ruler: ScreenRulerSettings,
+    pub shortcut_guide: ShortcutGuideSettings,
+    pub awake: AwakeSettings,
+    pub crop_and_lock: CropAndLockSettings,
+    pub mouse_utilities: MouseUtilitiesSettings,
 }
 
 impl AppConfig {
-    /// Resolves the active configuration path.
-    ///
-    /// Portable mode takes precedence: if `portable.flag` or `config.toml` already exists
-    /// alongside the running executable, settings are stored next to the executable.
-    /// Otherwise `%APPDATA%\RustToys\config.toml` is used.
-    pub fn default_path() -> PathBuf {
-        let exe_dir = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(Path::to_path_buf));
-        let appdata = std::env::var("APPDATA").ok();
-        Self::resolve_path_with(exe_dir.as_deref(), appdata.as_deref())
+    pub fn default_path() -> io::Result<PathBuf> {
+        let exe = std::env::current_exe()?;
+        let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
+        Self::resolve_path_with(
+            exe.parent().expect("executable has a parent"),
+            appdata.as_deref(),
+        )
     }
 
-    pub fn resolve_path_with(exe_dir: Option<&Path>, appdata: Option<&str>) -> PathBuf {
-        if let Some(dir) = exe_dir {
-            let sibling_config = dir.join("config.toml");
-            if dir.join("portable.flag").is_file() || sibling_config.is_file() {
-                return sibling_config;
-            }
+    fn resolve_path_with(exe_dir: &Path, appdata: Option<&Path>) -> io::Result<PathBuf> {
+        let sibling = exe_dir.join("config.toml");
+        if exe_dir.join("portable.flag").try_exists()? || sibling.try_exists()? {
+            return Ok(sibling);
         }
-        if let Some(appdata_dir) = appdata
-            && !appdata_dir.trim().is_empty()
-        {
-            PathBuf::from(appdata_dir)
-                .join("RustToys")
-                .join("config.toml")
-        } else {
-            PathBuf::from("rusttoys-config.toml")
-        }
+        // Portable installs and accounts without a roaming profile store settings locally.
+        Ok(match appdata {
+            Some(dir) if !dir.as_os_str().is_empty() => dir.join("RustToys").join("config.toml"),
+            _ => PathBuf::from("rusttoys-config.toml"),
+        })
     }
 
-    pub fn load_or_default(path: &Path) -> Self {
-        match fs::read_to_string(path) {
-            Ok(text) => toml::from_str(&text).unwrap_or_default(),
-            Err(_) => {
+    pub fn load_or_create(path: &Path) -> io::Result<Self> {
+        let text = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 let cfg = Self::default();
-                let _ = cfg.save(path);
-                cfg
+                cfg.save(path)?;
+                return Ok(cfg);
             }
+            Err(e) => return Err(e),
+        };
+        let mut cfg: Self =
+            toml::from_str(&text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        cfg.validate_ranges()?;
+
+        // Migrate formats from releases that supported more than the current editor.
+        let picker = &mut cfg.color_picker;
+        let had_formats = !picker.enabled_formats.is_empty();
+        picker
+            .enabled_formats
+            .retain(|f| ColorFormat::ALL.contains(f));
+        if had_formats && picker.enabled_formats.is_empty() {
+            picker.enabled_formats = ColorPickerSettings::default().enabled_formats;
         }
+        if !ColorFormat::ALL.contains(&picker.default_format) {
+            picker.default_format = ColorFormat::Hex;
+        }
+        Ok(cfg)
     }
 
-    /// Atomic save: write temp file then replace target so crashes never corrupt settings.
+    fn validate_ranges(&self) -> io::Result<()> {
+        let a = &self.always_on_top;
+        let m = &self.mouse_utilities;
+        for (field, value, range) in [
+            (
+                "always_on_top.border_opacity",
+                a.border_opacity.into(),
+                10..=100,
+            ),
+            ("always_on_top.border_thickness", a.border_thickness, 1..=16),
+            ("screen_ruler.mode", self.screen_ruler.mode.into(), 0..=4),
+            ("screen_ruler.units", self.screen_ruler.units.into(), 0..=4),
+            (
+                "shortcut_guide.hold_duration_ms",
+                self.shortcut_guide.hold_duration_ms,
+                100..=5000,
+            ),
+            ("awake.interval_hours", self.awake.interval_hours, 0..=24),
+            (
+                "awake.interval_minutes",
+                self.awake.interval_minutes,
+                0..=55,
+            ),
+            ("fmm_spotlight_radius", m.fmm_spotlight_radius, 10..=500),
+            ("fmm_overlay_opacity", m.fmm_overlay_opacity.into(), 0..=100),
+            (
+                "highlighter_always_opacity",
+                m.highlighter_always_opacity.into(),
+                0..=100,
+            ),
+            ("highlighter_delay_ms", m.highlighter_delay_ms, 0..=5000),
+            ("highlighter_fade_ms", m.highlighter_fade_ms, 0..=5000),
+            ("highlighter_radius", m.highlighter_radius, 1..=100),
+            ("highlighter_opacity", m.highlighter_opacity.into(), 0..=100),
+            ("ripple_size", m.ripple_size, 10..=300),
+            ("ripple_intensity", m.ripple_intensity.into(), 15..=135),
+            ("ripple_duration_ms", m.ripple_duration_ms, 60..=2000),
+            ("crosshairs_opacity", m.crosshairs_opacity.into(), 0..=100),
+            ("crosshairs_thickness", m.crosshairs_thickness, 1..=20),
+            (
+                "crosshairs_center_radius",
+                m.crosshairs_center_radius,
+                0..=200,
+            ),
+        ] {
+            if !range.contains(&value) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("{field} = {value}, expected {range:?}"),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
@@ -318,11 +577,7 @@ impl AppConfig {
         let content = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
         let tmp_path = path.with_extension("toml.tmp");
         fs::write(&tmp_path, content)?;
-        if path.exists() {
-            let _ = fs::remove_file(path);
-        }
-        fs::rename(&tmp_path, path)?;
-        Ok(())
+        fs::rename(tmp_path, path)
     }
 }
 
@@ -366,9 +621,82 @@ mod tests {
             seq,
             label
         ));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn only_missing_settings_get_defaults() {
+        let dir = make_temp_dir("load");
+        let path = dir.join("config.toml");
+        let mut cfg = AppConfig::load_or_create(&path).unwrap();
+        assert!(path.is_file());
+        cfg.mouse_utilities.ripple_size = 73;
+        cfg.save(&path).unwrap();
+        assert_eq!(
+            AppConfig::load_or_create(&path)
+                .unwrap()
+                .mouse_utilities
+                .ripple_size,
+            73
+        );
+        assert!(AppConfig::load_or_create(&dir).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn invalid_settings_are_reported_and_preserved() {
+        let dir = make_temp_dir("bad_settings");
+        let path = dir.join("config.toml");
+        for text in [
+            "[general",
+            "[mouse_utilities]\nripple_size = 301",
+            "[shortcut_guide]\nhold_duration_ms = 0",
+            "[screen_ruler]\nmode = 5",
+        ] {
+            fs::write(&path, text).unwrap();
+            let err = AppConfig::load_or_create(&path).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn retired_formats_migrate_without_reenabling_disabled_formats() {
+        let dir = make_temp_dir("legacy_formats");
+        let path = dir.join("config.toml");
+        fs::write(
+            &path,
+            "[color_picker]\nenabled_formats = ['decimal']\ndefault_format = 'decimal'",
+        )
+        .unwrap();
+        let picker = AppConfig::load_or_create(&path).unwrap().color_picker;
+        assert_eq!(
+            picker.enabled_formats,
+            ColorPickerSettings::default().enabled_formats
+        );
+        assert_eq!(picker.default_format, ColorFormat::Hex);
+        fs::write(&path, "[color_picker]\nenabled_formats = []").unwrap();
+        assert!(
+            AppConfig::load_or_create(&path)
+                .unwrap()
+                .color_picker
+                .enabled_formats
+                .is_empty()
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn failed_write_preserves_previous_settings() {
+        let dir = make_temp_dir("failed_write");
+        let path = dir.join("config.toml");
+        fs::write(&path, "[general]").unwrap();
+        fs::create_dir(path.with_extension("toml.tmp")).unwrap();
+        assert!(AppConfig::default().save(&path).is_err());
+        assert_eq!(fs::read_to_string(path).unwrap(), "[general]");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -412,6 +740,26 @@ mod tests {
     }
 
     #[test]
+    fn legacy_highlighter_stays_circular_and_new_modes_roundtrip() {
+        let mut cfg: AppConfig = toml::from_str(
+            "[mouse_utilities]\nhighlighter_enabled = true\nhighlighter_radius = 18\nhighlighter_fade_ms = 600",
+        ).unwrap();
+        assert_eq!(cfg.mouse_utilities.highlighter_mode, HighlightMode::Circle);
+        assert_eq!(cfg.mouse_utilities.highlighter_radius, 18);
+        assert_eq!(cfg.mouse_utilities.highlighter_fade_ms, 600);
+        assert_eq!(cfg.mouse_utilities.highlighter_always_opacity, 0);
+        for mode in [HighlightMode::Spotlight, HighlightMode::Ripple] {
+            cfg.mouse_utilities.highlighter_mode = mode;
+            cfg.mouse_utilities.ripple_size = 71;
+            cfg.mouse_utilities.ripple_drag = false;
+            let parsed: AppConfig = toml::from_str(&toml::to_string(&cfg).unwrap()).unwrap();
+            assert_eq!(parsed.mouse_utilities.highlighter_mode, mode);
+            assert_eq!(parsed.mouse_utilities.ripple_size, 71);
+            assert!(!parsed.mouse_utilities.ripple_drag);
+        }
+    }
+
+    #[test]
     fn legacy_config_defaults_language_to_system() {
         let legacy = r#"
 [general]
@@ -428,10 +776,12 @@ theme = "light"
         let dir = make_temp_dir("portable_flag");
         fs::write(dir.join("portable.flag"), "").unwrap();
 
-        let resolved = AppConfig::resolve_path_with(Some(&dir), Some("C:\\Users\\Test\\AppData"));
+        let resolved =
+            AppConfig::resolve_path_with(&dir, Some(Path::new("C:\\Users\\Test\\AppData")))
+                .unwrap();
         assert_eq!(resolved, dir.join("config.toml"));
 
-        let _ = fs::remove_dir_all(&dir);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -439,17 +789,21 @@ theme = "light"
         let dir = make_temp_dir("sibling_cfg");
         fs::write(dir.join("config.toml"), "[general]\n").unwrap();
 
-        let resolved = AppConfig::resolve_path_with(Some(&dir), Some("C:\\Users\\Test\\AppData"));
+        let resolved =
+            AppConfig::resolve_path_with(&dir, Some(Path::new("C:\\Users\\Test\\AppData")))
+                .unwrap();
         assert_eq!(resolved, dir.join("config.toml"));
 
-        let _ = fs::remove_dir_all(&dir);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn standard_mode_uses_appdata_without_portable_markers() {
         let dir = make_temp_dir("standard");
 
-        let resolved = AppConfig::resolve_path_with(Some(&dir), Some("C:\\Users\\Test\\AppData"));
+        let resolved =
+            AppConfig::resolve_path_with(&dir, Some(Path::new("C:\\Users\\Test\\AppData")))
+                .unwrap();
         assert_eq!(
             resolved,
             PathBuf::from("C:\\Users\\Test\\AppData")
@@ -457,9 +811,9 @@ theme = "light"
                 .join("config.toml")
         );
 
-        let fallback = AppConfig::resolve_path_with(Some(&dir), None);
+        let fallback = AppConfig::resolve_path_with(&dir, None).unwrap();
         assert_eq!(fallback, PathBuf::from("rusttoys-config.toml"));
 
-        let _ = fs::remove_dir_all(&dir);
+        fs::remove_dir_all(dir).unwrap();
     }
 }

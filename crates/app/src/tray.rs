@@ -47,10 +47,13 @@ pub fn create_tray_icon(event_tx: Sender<AppEvent>, is_en: bool) -> Result<TrayH
     let item_settings = MenuItem::with_id(MenuId::new(ID_OPEN_SETTINGS), lbl_settings, true, None);
     let item_quit = MenuItem::with_id(MenuId::new(ID_QUIT), lbl_quit, true, None);
 
-    let _ = menu.append(&item_flyout);
-    let _ = menu.append(&item_settings);
-    let _ = menu.append(&PredefinedMenuItem::separator());
-    let _ = menu.append(&item_quit);
+    menu.append_items(&[
+        &item_flyout,
+        &item_settings,
+        &PredefinedMenuItem::separator(),
+        &item_quit,
+    ])
+    .map_err(|e| format!("Tray menu: {e}"))?;
 
     let tx_menu = event_tx.clone();
     MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |ev: MenuEvent| {

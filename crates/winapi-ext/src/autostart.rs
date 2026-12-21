@@ -1,75 +1,69 @@
-use std::ffi::OsStr;
-use std::os::windows::ffi::OsStrExt;
+use crate::to_wide;
+use std::io;
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
 use windows::Win32::System::Registry::{
-    HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_SZ, RegCloseKey, RegDeleteValueW, RegOpenKeyExW,
-    RegQueryValueExW, RegSetValueExW,
+    HKEY_CURRENT_USER, REG_SZ, RRF_RT_ANY, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
 };
-use windows::core::PCWSTR;
+use windows::core::{PCWSTR, w};
 
-const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-const APP_VALUE_NAME: &str = "RustToys";
+const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+const APP: PCWSTR = w!("RustToys");
 
-fn to_wide(s: &str) -> Vec<u16> {
-    OsStr::new(s)
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect()
-}
-
-pub fn is_autostart_enabled() -> bool {
-    unsafe {
-        let key_w = to_wide(RUN_KEY);
-        let mut hkey = Default::default();
-        if RegOpenKeyExW(
-            HKEY_CURRENT_USER,
-            PCWSTR(key_w.as_ptr()),
-            Some(0),
-            KEY_READ,
-            &mut hkey,
-        )
-        .is_err()
-        {
-            return false;
-        }
-        let val_w = to_wide(APP_VALUE_NAME);
-        let exists = RegQueryValueExW(hkey, PCWSTR(val_w.as_ptr()), None, None, None, None).is_ok();
-        let _ = RegCloseKey(hkey);
-        exists
+fn present(status: WIN32_ERROR) -> io::Result<bool> {
+    match status {
+        ERROR_SUCCESS => Ok(true),
+        ERROR_FILE_NOT_FOUND => Ok(false),
+        err => Err(io::Error::from_raw_os_error(err.0 as i32)),
     }
 }
 
-pub fn set_autostart(enabled: bool) -> Result<(), String> {
-    unsafe {
-        let key_w = to_wide(RUN_KEY);
-        let mut hkey = Default::default();
-        RegOpenKeyExW(
+pub fn is_autostart_enabled() -> io::Result<bool> {
+    present(unsafe {
+        RegGetValueW(
             HKEY_CURRENT_USER,
-            PCWSTR(key_w.as_ptr()),
-            Some(0),
-            KEY_WRITE,
-            &mut hkey,
+            RUN_KEY,
+            APP,
+            RRF_RT_ANY,
+            None,
+            None,
+            None,
         )
+    })
+}
+
+pub fn set_autostart(enabled: bool) -> io::Result<()> {
+    if !enabled {
+        return present(unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, APP) }).map(|_| ());
+    }
+    let exe = std::env::current_exe()?;
+    let args = to_wide(&format!("\"{}\"", exe.display()));
+    let status = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            RUN_KEY,
+            APP,
+            REG_SZ.0,
+            Some(args.as_ptr().cast()),
+            size_of_val(args.as_slice()) as u32,
+        )
+    };
+    status
         .ok()
-        .map_err(|e| format!("RegOpenKeyExW failed: {e}"))?;
+        .map_err(|_| io::Error::from_raw_os_error(status.0 as i32))
+}
 
-        let val_w = to_wide(APP_VALUE_NAME);
-        let result = if enabled {
-            let exe = std::env::current_exe().map_err(|e| format!("current_exe failed: {e}"))?;
-            let cmd = format!("\"{}\"", exe.display());
-            let cmd_w = to_wide(&cmd);
-            let bytes = std::slice::from_raw_parts(
-                cmd_w.as_ptr() as *const u8,
-                cmd_w.len() * std::mem::size_of::<u16>(),
-            );
-            RegSetValueExW(hkey, PCWSTR(val_w.as_ptr()), Some(0), REG_SZ, Some(bytes))
-                .ok()
-                .map_err(|e| format!("RegSetValueExW failed: {e}"))
-        } else {
-            let _ = RegDeleteValueW(hkey, PCWSTR(val_w.as_ptr()));
-            Ok(())
-        };
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Foundation::ERROR_ACCESS_DENIED;
 
-        let _ = RegCloseKey(hkey);
-        result
+    #[test]
+    fn missing_and_inaccessible_are_distinct() {
+        assert!(!present(ERROR_FILE_NOT_FOUND).unwrap());
+        assert!(present(ERROR_SUCCESS).unwrap());
+        assert_eq!(
+            present(ERROR_ACCESS_DENIED).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
     }
 }

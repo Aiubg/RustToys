@@ -3727,7 +3727,7 @@ dependencies = [
 
 [[package]]
 name = "rust-toys"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "crossbeam-channel",
  "parking_lot",
@@ -3792,7 +3792,7 @@ dependencies = [
 
 [[package]]
 name = "rusttoys-always-on-top"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "crossbeam-channel",
  "parking_lot",
@@ -3803,7 +3803,7 @@ dependencies = [
 
 [[package]]
 name = "rusttoys-color-picker"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "crossbeam-channel",
  "parking_lot",
@@ -3814,7 +3814,7 @@ dependencies = [
 
 [[package]]
 name = "rusttoys-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "toml 0.8.23",
@@ -3822,7 +3822,7 @@ dependencies = [
 
 [[package]]
 name = "rusttoys-ui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "slint",
  "slint-build",
@@ -3830,7 +3830,7 @@ dependencies = [
 
 [[package]]
 name = "rusttoys-winapi"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "crossbeam-channel",
  "parking_lot",

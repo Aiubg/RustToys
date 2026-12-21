@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="housing" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#F5EFE0"/>
+      <stop offset="0.48" stop-color="#EEE5D2"/>
+      <stop offset="1" stop-color="#DDD3BC"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0.4" y2="1">
+      <stop stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="frame" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#474543"/>
+      <stop offset="0.65" stop-color="#393735"/>
+      <stop offset="1" stop-color="#2C2B29"/>
+    </linearGradient>
+    <clipPath id="screen">
+      <rect x="10" y="10" width="44" height="28" rx="2"/>
+    </clipPath>
+    <linearGradient id="red" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#F45828"/>
+      <stop offset="0.55" stop-color="#EF4812"/>
+      <stop offset="1" stop-color="#D83B01"/>
+    </linearGradient>
+    <linearGradient id="yellow" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#FFE02E"/>
+      <stop offset="0.55" stop-color="#FFCE0D"/>
+      <stop offset="1" stop-color="#F0B400"/>
+    </linearGradient>
+    <linearGradient id="green" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#6AD849"/>
+      <stop offset="0.55" stop-color="#50C635"/>
+      <stop offset="1" stop-color="#34A830"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#2BB4FF"/>
+      <stop offset="0.55" stop-color="#129AF3"/>
+      <stop offset="1" stop-color="#0078D4"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#FFFFFF" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="key" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#FAF5EA"/>
+      <stop offset="0.68" stop-color="#F0E6D1"/>
+      <stop offset="1" stop-color="#DBD0BA"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="4.5" fill="url(#housing)"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="4" stroke="#C7BCA4" stroke-width="1"/>
+  <rect x="2.5" y="2.5" width="59" height="59" rx="3" stroke="url(#rim)"/>
+  <rect x="5" y="6" width="54" height="53.5" rx="4" fill="#FFFBEE"/>
+  <rect x="5" y="5" width="54" height="53" rx="4" fill="#B5A991"/>
+  <rect x="6" y="6" width="52" height="52" rx="3" fill="url(#frame)"/>
+  <rect x="6.5" y="6.5" width="51" height="51" rx="2.5" stroke="#FFFFFF" stroke-opacity="0.15"/>
+  <rect x="9" y="9" width="46" height="30.5" rx="3" fill="#151413" stroke="#FFFFFF" stroke-opacity="0.12"/>
+  <g clip-path="url(#screen)">
+    <rect x="10" y="10" width="11" height="28" fill="url(#red)"/>
+    <rect x="21" y="10" width="11" height="28" fill="url(#yellow)"/>
+    <rect x="32" y="10" width="11" height="28" fill="url(#green)"/>
+    <rect x="43" y="10" width="11" height="28" fill="url(#blue)"/>
+    <path d="M10 10h44v7c-14 2-29 3-44 3Z" fill="url(#gloss)"/>
+    <path d="M10 37h44" stroke="#1A1010" stroke-opacity="0.18" stroke-width="2"/>
+    <path d="M10 10.5h44" stroke="#FFFFFF" stroke-opacity="0.32"/>
+  </g>
+  <g fill="#100F0E" fill-opacity="0.85">
+    <rect x="11.5" y="44" width="10.5" height="10.5" rx="2"/>
+    <rect x="26.75" y="44" width="10.5" height="10.5" rx="2"/>
+    <rect x="42" y="44" width="10.5" height="10.5" rx="2"/>
+  </g>
+  <g fill="url(#key)">
+    <rect x="11.5" y="43" width="10.5" height="10.5" rx="2"/>
+    <rect x="26.75" y="43" width="10.5" height="10.5" rx="2"/>
+    <rect x="42" y="43" width="10.5" height="10.5" rx="2"/>
+  </g>
+  <path d="M13.5 43.5H20M28.75 43.5h6.5M44 43.5h6.5" stroke="#FFFFFF" stroke-linecap="round" stroke-opacity="0.9"/>
+</svg>

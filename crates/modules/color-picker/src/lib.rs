@@ -34,10 +34,12 @@ impl ColorPickerModule {
                 .first()
                 .copied()
                 .unwrap_or(RgbColor::new(0, 120, 212));
-            let pos = rusttoys_winapi::screen::get_cursor_pos();
+            let pos = match rusttoys_winapi::screen::get_cursor_pos() {
+                Ok(pos) => pos,
+                Err(error) => return rusttoys_winapi::show_error(error),
+            };
             let _ = self.event_tx.send(AppEvent::OpenColorEditor {
                 color,
-                copied_text: None,
                 cursor_pos: Some(pos),
             });
             return;
@@ -56,11 +58,12 @@ impl ColorPickerModule {
             } = outcome
             {
                 let formatted = default_format.format(color);
-                let _ = copy_text_to_clipboard(&formatted);
+                if let Err(error) = copy_text_to_clipboard(&formatted) {
+                    rusttoys_winapi::show_error(error);
+                }
                 if open_editor {
                     let _ = tx.send(AppEvent::OpenColorEditor {
                         color,
-                        copied_text: Some(formatted),
                         cursor_pos: Some(cursor_pos),
                     });
                 }

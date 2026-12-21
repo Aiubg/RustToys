@@ -1,19 +1,19 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { I18n } from "i18n.slint";
+import { Glyphs, FluentIcon, IconCheckBadge, IconWinColor } from "icons.slint";
 import {
-    IconClose, IconEditPen, IconChevronRight, IconCheckBadge, IconWinColor
-} from "icons.slint";
-import {
-    FluentCheckBox, KeycapRow, HotkeyRecorderModal
+    FluentCheckBox, KeycapRow, HotkeyRecorderModal,
+    CaptionButton, WindowDragArea, WindowResizeHandles
 } from "components.slint";
 import { ConflictGroupItem } from "types.slint";
 
-/// Windows 11 Shortcut Conflicts resolution window (matching official PowerToys Shortcut Conflicts UI)
+/// Windows 11 Shortcut Conflicts resolution window aligned with official PowerToys UI.
 export component ConflictsWindow inherits Window {
     title: I18n.conflicts-window-title;
-    icon: @image-url("../assets/icons/powertoys.png");
+    icon: @image-url("../assets/icons/powertoys.svg");
     default-font-family: Theme.font;
+    default-font-weight: Theme.body-weight;
     default-font-size: Theme.body;
     no-frame: true;
     preferred-width: 780px;
@@ -33,7 +33,7 @@ export component ConflictsWindow inherits Window {
     callback drag-window();
     callback resize-window(int);
     callback close-window();
-    callback toggle-ignore(string, bool);
+    callback toggle-ignore(int, bool);
     callback edit-module-hotkey(int);
     callback open-module-page(int);
     callback open-windows-shortcuts-docs();
@@ -51,29 +51,13 @@ export component ConflictsWindow inherits Window {
         VerticalLayout {
             spacing: 0px;
 
-            // Custom frameless Win11 titlebar matching official Conflicts dialog
+            // Custom frameless Win11 titlebar
             Rectangle {
                 height: 44px;
                 background: Theme.bg-chrome;
 
-                TouchArea {
-                    property <bool> armed: false;
-                    property <length> dx: 0px;
-                    property <length> dy: 0px;
-                    pointer-event(ev) => {
-                        if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
-                            self.armed = true;
-                            self.dx = self.mouse-x;
-                            self.dy = self.mouse-y;
-                        } else if (ev.kind == PointerEventKind.move && self.armed && self.pressed) {
-                            if (abs(self.mouse-x - self.dx) > 4px || abs(self.mouse-y - self.dy) > 4px) {
-                                self.armed = false;
-                                root.drag-window();
-                            }
-                        } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
-                            self.armed = false;
-                        }
-                    }
+                WindowDragArea {
+                    drag-requested => { root.drag-window(); }
                 }
 
                 HorizontalLayout {
@@ -84,7 +68,7 @@ export component ConflictsWindow inherits Window {
                     alignment: start;
 
                     Image {
-                        source: @image-url("../assets/icons/powertoys.png");
+                        source: @image-url("../assets/icons/powertoys.svg");
                         width: 16px;
                         height: 16px;
                         y: (parent.height - self.height) / 2;
@@ -95,27 +79,16 @@ export component ConflictsWindow inherits Window {
                         text: I18n.conflicts-window-title;
                         color: Theme.text-primary;
                         font-size: Theme.caption;
-                        font-weight: 400;
+                        font-weight: Theme.body-weight;
                         vertical-alignment: center;
                     }
                 }
 
-                Rectangle {
-                    x: parent.width - 46px;
+                CaptionButton {
+                    x: parent.width - self.width;
                     y: 0px;
-                    width: 46px;
-                    height: 36px;
-                    background: cls-ta.has-hover ? Theme.close-hover : transparent;
-
-                    IconClose {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        stroke-color: cls-ta.has-hover ? #ffffff : Theme.text-primary;
-                    }
-
-                    cls-ta := TouchArea {
-                        clicked => { root.close-window(); }
-                    }
+                    kind: 2;
+                    clicked => { root.close-window(); }
                 }
             }
 
@@ -130,7 +103,7 @@ export component ConflictsWindow inherits Window {
                     text: I18n.conflicts-desc;
                     color: Theme.text-secondary;
                     font-size: Theme.body;
-                    font-weight: 400;
+                    font-weight: Theme.body-weight;
                     wrap: word-wrap;
                 }
             }
@@ -153,7 +126,7 @@ export component ConflictsWindow inherits Window {
                     Text {
                         text: I18n.conflicts-empty-title;
                         color: Theme.text-primary;
-                        font-size: 16px;
+                        font-size: Theme.body-large;
                         font-weight: Theme.heading-weight;
                         horizontal-alignment: center;
                     }
@@ -162,13 +135,13 @@ export component ConflictsWindow inherits Window {
                         text: I18n.conflicts-empty-desc;
                         color: Theme.text-secondary;
                         font-size: Theme.body;
-                        font-weight: 400;
+                        font-weight: Theme.body-weight;
                         horizontal-alignment: center;
                     }
                 }
             }
 
-            // Scrollable conflict group cards matching official screenshot
+            // Scrollable conflict group cards
             if root.groups.length > 0: ScrollView {
                 vertical-stretch: 1;
                 content-height: list-col.preferred-height + 24px;
@@ -180,12 +153,12 @@ export component ConflictsWindow inherits Window {
                     padding-left: 20px;
                     padding-right: 20px;
                     padding-bottom: 24px;
-                    spacing: 14px;
+                    spacing: 12px;
                     alignment: start;
 
                     for grp in root.groups: Rectangle {
                         background: Theme.bg-card;
-                        border-radius: 8px;
+                        border-radius: Theme.radius-overlay;
                         border-width: 1px;
                         border-color: Theme.border-card;
                         clip: true;
@@ -193,14 +166,14 @@ export component ConflictsWindow inherits Window {
                         VerticalLayout {
                             spacing: 0px;
 
-                            // Card Header: [Win][Shift][N] 冲突     [ ] 忽略冲突
+                            // Card Header
                             Rectangle {
                                 height: 54px;
                                 background: transparent;
 
                                 HorizontalLayout {
-                                    padding-left: 18px;
-                                    padding-right: 18px;
+                                    padding-left: 16px;
+                                    padding-right: 16px;
                                     alignment: space-between;
 
                                     HorizontalLayout {
@@ -221,7 +194,7 @@ export component ConflictsWindow inherits Window {
                                             text: I18n.conflict-label;
                                             color: Theme.text-primary;
                                             font-size: Theme.body;
-                                            font-weight: 400;
+                                            font-weight: Theme.body-weight;
                                             vertical-alignment: center;
                                         }
                                     }
@@ -230,7 +203,7 @@ export component ConflictsWindow inherits Window {
                                         y: (parent.height - self.height) / 2;
                                         checked: grp.ignored;
                                         label: I18n.ignore-conflict;
-                                        toggled(v) => { root.toggle-ignore(grp.hotkey-id, v); }
+                                        toggled(v) => { root.toggle-ignore(grp.module-idx, v); }
                                     }
                                 }
                             }
@@ -247,6 +220,7 @@ export component ConflictsWindow inherits Window {
                                 Rectangle {
                                     height: 68px;
                                     background: mod-row-ta.has-hover ? Theme.bg-card-hover : transparent;
+                                    animate background { duration: Theme.anim-fast; }
 
                                     mod-row-ta := TouchArea {
                                         mouse-cursor: pointer;
@@ -254,7 +228,7 @@ export component ConflictsWindow inherits Window {
                                     }
 
                                     HorizontalLayout {
-                                        padding-left: 18px;
+                                        padding-left: 16px;
                                         padding-right: 14px;
                                         alignment: space-between;
 
@@ -265,7 +239,12 @@ export component ConflictsWindow inherits Window {
                                             Image {
                                                 source: entry.module-idx == 0
                                                     ? @image-url("../assets/icons/always_on_top.png")
-                                                    : entry.module-idx == 2 ? @image-url("../assets/icons/screen_ruler.png") : @image-url("../assets/icons/color_picker.png");
+                                                    : entry.module-idx == 1 ? @image-url("../assets/icons/color_picker.png")
+                                                    : entry.module-idx == 2 ? @image-url("../assets/icons/screen_ruler.png")
+                                                    : entry.module-idx == 3 ? @image-url("../assets/icons/shortcut_guide.png")
+                                                    : entry.module-idx == 4 ? @image-url("../assets/icons/crop_and_lock.png")
+                                                    : entry.module-idx == 5 ? @image-url("../assets/icons/mouse_highlighter.png")
+                                                    : @image-url("../assets/icons/mouse_crosshairs.png");
                                                 width: 24px;
                                                 height: 24px;
                                                 y: (parent.height - self.height) / 2;
@@ -274,18 +253,18 @@ export component ConflictsWindow inherits Window {
 
                                             VerticalLayout {
                                                 alignment: center;
-                                                spacing: 3px;
+                                                spacing: 2px;
                                                 Text {
                                                     text: entry.shortcut-name;
                                                     color: Theme.text-primary;
                                                     font-size: Theme.body;
-                                                    font-weight: 400;
+                                                    font-weight: Theme.body-weight;
                                                 }
                                                 Text {
                                                     text: entry.module-name;
                                                     color: Theme.text-secondary;
                                                     font-size: Theme.caption;
-                                                    font-weight: 400;
+                                                    font-weight: Theme.body-weight;
                                                 }
                                             }
                                         }
@@ -309,9 +288,14 @@ export component ConflictsWindow inherits Window {
                                                 width: 32px;
                                                 height: 32px;
                                                 y: (parent.height - self.height) / 2;
-                                                border-radius: 4px;
+                                                border-radius: Theme.radius-control;
                                                 background: edit-ta.has-hover ? Theme.bg-nav-hover : transparent;
-                                                IconEditPen {
+                                                animate background { duration: Theme.anim-fast; }
+
+                                                FluentIcon {
+                                                    glyph: Glyphs.edit;
+                                                    icon-size: 14px;
+                                                    icon-color: Theme.text-secondary;
                                                     x: (parent.width - self.width) / 2;
                                                     y: (parent.height - self.height) / 2;
                                                 }
@@ -325,9 +309,14 @@ export component ConflictsWindow inherits Window {
                                                 width: 28px;
                                                 height: 32px;
                                                 y: (parent.height - self.height) / 2;
-                                                border-radius: 4px;
+                                                border-radius: Theme.radius-control;
                                                 background: nav-ta.has-hover ? Theme.bg-nav-hover : transparent;
-                                                IconChevronRight {
+                                                animate background { duration: Theme.anim-fast; }
+
+                                                FluentIcon {
+                                                    glyph: Glyphs.chevron-right;
+                                                    icon-size: 11px;
+                                                    icon-color: Theme.text-secondary;
                                                     x: (parent.width - self.width) / 2;
                                                     y: (parent.height - self.height) / 2;
                                                 }
@@ -341,7 +330,7 @@ export component ConflictsWindow inherits Window {
                                 }
                             }
 
-                            // Windows System Shortcut row (when conflicting with OS reserved hotkey)
+                            // Windows System Shortcut row
                             if grp.has-system-conflict: VerticalLayout {
                                 spacing: 0px;
 
@@ -355,8 +344,8 @@ export component ConflictsWindow inherits Window {
                                     background: transparent;
 
                                     HorizontalLayout {
-                                        padding-left: 18px;
-                                        padding-right: 18px;
+                                        padding-left: 16px;
+                                        padding-right: 16px;
                                         alignment: space-between;
 
                                         HorizontalLayout {
@@ -371,18 +360,18 @@ export component ConflictsWindow inherits Window {
 
                                             VerticalLayout {
                                                 alignment: center;
-                                                spacing: 3px;
+                                                spacing: 2px;
                                                 Text {
                                                     text: I18n.sys-shortcut-title;
                                                     color: Theme.text-secondary;
                                                     font-size: Theme.body;
-                                                    font-weight: 400;
+                                                    font-weight: Theme.body-weight;
                                                 }
                                                 Text {
                                                     text: I18n.sys-shortcut-desc;
                                                     color: Theme.text-tertiary;
                                                     font-size: Theme.caption;
-                                                    font-weight: 400;
+                                                    font-weight: Theme.body-weight;
                                                 }
                                             }
                                         }
@@ -390,8 +379,9 @@ export component ConflictsWindow inherits Window {
                                         Rectangle {
                                             height: 30px;
                                             y: (parent.height - self.height) / 2;
-                                            border-radius: 4px;
+                                            border-radius: Theme.radius-control;
                                             background: docs-ta.has-hover ? Theme.bg-nav-hover : transparent;
+                                            animate background { duration: Theme.anim-fast; }
 
                                             HorizontalLayout {
                                                 padding-left: 8px;
@@ -400,7 +390,7 @@ export component ConflictsWindow inherits Window {
                                                     text: I18n.view-win-shortcuts;
                                                     color: docs-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
                                                     font-size: Theme.body;
-                                                    font-weight: 400;
+                                                    font-weight: Theme.body-weight;
                                                     vertical-alignment: center;
                                                 }
                                             }
@@ -419,7 +409,6 @@ export component ConflictsWindow inherits Window {
             }
         }
 
-        // Embedded Hotkey Recording Modal (resolve conflicts without leaving this window)
         if root.hotkey-dialog-open: HotkeyRecorderModal {
             x: 0px;
             y: 0px;
@@ -434,26 +423,9 @@ export component ConflictsWindow inherits Window {
             cancel-clicked => { root.hotkey-dialog-cancel(); }
         }
 
-        // Frameless resize edges
-        TouchArea {
-            x: 0px; y: 6px; width: 5px; height: parent.height - 12px;
-            mouse-cursor: ew-resize;
-            pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { root.resize-window(0); } }
-        }
-        TouchArea {
-            x: parent.width - 5px; y: 6px; width: 5px; height: parent.height - 12px;
-            mouse-cursor: ew-resize;
-            pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { root.resize-window(1); } }
-        }
-        TouchArea {
-            x: 6px; y: parent.height - 5px; width: parent.width - 12px; height: 5px;
-            mouse-cursor: ns-resize;
-            pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { root.resize-window(3); } }
-        }
-        TouchArea {
-            x: parent.width - 8px; y: parent.height - 8px; width: 8px; height: 8px;
-            mouse-cursor: nwse-resize;
-            pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { root.resize-window(7); } }
+        WindowResizeHandles {
+            top-edge: false;
+            resize-requested(dir) => { root.resize-window(dir); }
         }
     }
 }

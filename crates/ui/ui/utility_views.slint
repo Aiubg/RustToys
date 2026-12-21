@@ -1,0 +1,199 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { I18n } from "i18n.slint";
+import { Utility, UtilityEntry } from "types.slint";
+import { Glyphs, FluentIcon } from "icons.slint";
+import { FluentToggle, SortButton } from "components.slint";
+
+// Only the icon, label and switch are common. Hit testing and scrolling belong to each view.
+component ProgramSwitch inherits Rectangle {
+    in property <UtilityEntry> entry;
+    callback toggled(bool);
+    private property <Utility> tool: entry.tool;
+    out property <string> label: tool == Utility.awake ? I18n.mod-awake
+        : tool == Utility.color-picker ? I18n.mod-cp
+        : tool == Utility.crop-and-lock ? I18n.mod-crop
+        : tool == Utility.find-my-mouse ? I18n.mod-find-my-mouse
+        : tool == Utility.highlighter ? I18n.mod-mouse-highlighter
+        : tool == Utility.crosshairs ? I18n.mod-mouse-crosshairs
+        : tool == Utility.ruler ? I18n.mod-ruler
+        : tool == Utility.shortcut-guide ? I18n.mod-sg : I18n.mod-aot;
+
+    Image {
+        x: 0px;
+        width: 20px;
+        height: 20px;
+        y: (parent.height - self.height) / 2;
+        image-fit: contain;
+        source: root.tool == Utility.awake ? @image-url("../assets/icons/awake.png")
+            : root.tool == Utility.color-picker ? @image-url("../assets/icons/color_picker.png")
+            : root.tool == Utility.crop-and-lock ? @image-url("../assets/icons/crop_and_lock.png")
+            : root.tool == Utility.find-my-mouse ? @image-url("../assets/icons/find_my_mouse.png")
+            : root.tool == Utility.highlighter ? @image-url("../assets/icons/mouse_highlighter.png")
+            : root.tool == Utility.crosshairs ? @image-url("../assets/icons/mouse_crosshairs.png")
+            : root.tool == Utility.ruler ? @image-url("../assets/icons/screen_ruler.png")
+            : root.tool == Utility.shortcut-guide ? @image-url("../assets/icons/shortcut_guide.png")
+            : @image-url("../assets/icons/always_on_top.png");
+    }
+    Text {
+        x: 40px;
+        width: parent.width - self.x - 52px;
+        text: root.label;
+        font-size: Theme.body;
+        font-weight: Theme.body-weight;
+        color: Theme.text-primary;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    FluentToggle {
+        x: parent.width - self.width;
+        y: (parent.height - self.height) / 2;
+        controlled: true;
+        checked: root.entry.enabled;
+        accessible-label: root.label;
+        toggled(v) => { root.toggled(v); }
+    }
+}
+
+export component HomeUtilities inherits Rectangle {
+    in property <[UtilityEntry]> entries;
+    in property <bool> by-status;
+    callback sort(bool);
+    callback open(Utility);
+    callback toggled(Utility, bool);
+
+    height: 45px * (entries.length + 1) + 1px;
+    background: Theme.bg-card;
+    border-color: Theme.border-card;
+    border-width: 1px;
+    border-radius: Theme.radius-overlay;
+    clip: true;
+    HorizontalLayout {
+        height: 44px;
+        y: 0px;
+        padding-left: 16px;
+        padding-right: 5px;
+        alignment: space-between;
+        Text {
+            text: I18n.home-utilities;
+            color: Theme.text-primary;
+            font-size: Theme.body-large;
+            font-weight: Theme.heading-weight;
+            vertical-alignment: center;
+        }
+        SortButton {
+            sort-icon-size: 16px;
+            y: (parent.height - self.height) / 2;
+            by-status: root.by-status;
+            choose(v) => { root.sort(v); }
+        }
+    }
+    for item in root.entries: Rectangle {
+        x: 1px;
+        width: parent.width - 2px;
+        height: 45px;
+        y: 45px * (item.rank + 1);
+        animate y { duration: Theme.anim-normal; easing: ease-out; }
+        background: row.pressed ? Theme.bg-nav-pressed : row.has-hover ? Theme.bg-card-hover : transparent;
+        animate background { duration: Theme.anim-fast; }
+        Rectangle { y: 0px; height: 1px; background: Theme.border-subtle; }
+        row := TouchArea {
+            accessible-role: button;
+            accessible-label: control.label;
+            accessible-action-default => { root.open(item.tool); }
+            mouse-cursor: pointer;
+            clicked => { root.open(item.tool); }
+        }
+        control := ProgramSwitch {
+            x: 14px;
+            width: parent.width - self.x - 39px;
+            height: parent.height;
+            entry: item;
+            toggled(v) => { root.toggled(item.tool, v); }
+        }
+        FluentIcon {
+            glyph: Glyphs.chevron-right;
+            icon-size: 10px;
+            x: parent.width - self.width - 13px;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+}
+
+export component AllPrograms inherits Rectangle {
+    in property <[UtilityEntry]> entries;
+    in property <bool> by-status;
+    callback sort(bool);
+    callback back();
+    callback toggled(Utility, bool);
+
+    background: Theme.bg-flyout;
+    HorizontalLayout {
+        x: 24px;
+        y: 32px;
+        height: 26px;
+        width: parent.width - 48px;
+        spacing: 8px;
+        Text {
+            horizontal-stretch: 1;
+            text: I18n.flyout-all;
+            color: Theme.text-primary;
+            font-size: Theme.body;
+            font-weight: Theme.heading-weight;
+            vertical-alignment: center;
+        }
+        SortButton {
+            y: (parent.height - self.height) / 2;
+            by-status: root.by-status;
+            choose(v) => { root.sort(v); }
+        }
+        Rectangle {
+            height: 26px;
+            border-radius: Theme.radius-control;
+            background: back-ta.pressed ? Theme.bg-nav-pressed : back-ta.has-hover ? Theme.bg-nav-hover : Theme.bg-card;
+            border-width: 1px;
+            border-color: Theme.border-card;
+            animate background { duration: Theme.anim-fast; }
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 12px;
+                FluentIcon {
+                    glyph: Glyphs.chevron-left;
+                    icon-size: 12px;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: I18n.flyout-back;
+                    color: Theme.text-primary;
+                    font-size: Theme.caption;
+                    vertical-alignment: center;
+                }
+            }
+            back-ta := TouchArea {
+                mouse-cursor: pointer;
+                accessible-role: button;
+                accessible-label: I18n.flyout-back;
+                clicked => { root.back(); }
+            }
+        }
+    }
+    // Reserve the margins on the rows, never on the scroll viewport.
+    list := ScrollView {
+        x: 0px;
+        y: 58px;
+        width: parent.width;
+        height: parent.height - self.y;
+        content-width: self.width;
+        content-height: 24px + root.entries.length * 44px;
+        for item in root.entries: ProgramSwitch {
+            x: 22px;
+            y: 12px + item.rank * 44px;
+            width: list.width - self.x - 24px;
+            height: 44px;
+            entry: item;
+            animate y { duration: Theme.anim-normal; easing: ease-out; }
+            toggled(v) => { root.toggled(item.tool, v); }
+        }
+    }
+}

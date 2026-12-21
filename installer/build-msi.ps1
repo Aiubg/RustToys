@@ -3,14 +3,14 @@ using namespace Microsoft.Deployment.WindowsInstaller
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$WixBin,
-    [Parameter(Mandatory)][string]$Version,
+    [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
     [string]$Executable = 'target/release/RustToys.exe',
     [string]$Output = "dist/RustToys-v$Version-x64.msi"
 )
 
 $ErrorActionPreference = 'Stop'
-$WixBin = (Resolve-Path $WixBin).Path
-$Executable = (Resolve-Path $Executable).Path
+$WixBin = (Resolve-Path -LiteralPath $WixBin).Path
+$Executable = (Resolve-Path -LiteralPath $Executable).Path
 $work = (New-Item -ItemType Directory -Force "target/msi/$Version").FullName
 $Output = [IO.Path]::GetFullPath($Output)
 New-Item -ItemType Directory -Force (Split-Path $Output) | Out-Null

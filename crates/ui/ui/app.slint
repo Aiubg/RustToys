@@ -1,78 +1,66 @@
 import { ScrollView, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { I18n } from "i18n.slint";
+import { Glyphs, FluentIcon, IconWarningBadge } from "icons.slint";
 import {
-    IconHome, IconSettings, IconSearch, IconChevronDown,
-    IconCheckBadge, IconWarningBadge, IconKeyboard, IconPalette,
-    IconStartup, IconVolume, IconBorderFrame, IconBanCircle, IconEditPen,
-    IconLanguage
-} from "icons.slint";
-import {
-    ToolHeader, UtilitiesList, SortButton, FlyoutSurface, FluentToggle, FluentCheckBox, FluentSlider, FluentComboBox,
-    KeycapRow, SectionTitle, CaptionButton, NavGroupHeader, NavChildItem,
-    HotkeyRecorderModal
+    ToolHeader, FlyoutSurface, PageContainer,
+    FluentToggle, FluentCheckBox, FluentSlider, FluentComboBox,
+    KeycapRow, SectionTitle, CaptionButton, NavGroupHeader, NavChildItem, NavChildren,
+    HotkeyRecorderModal, SettingsCard, EnableModuleCard, ShortcutSettingCard,
+    SettingsExpander, DisabledSection, ColorSwatchButton, QuickAccessTile,
+    WindowDragArea, WindowResizeHandles
 } from "components.slint";
 import {
     ColorFormatRow, HistorySwatch, ShadeItem, SearchHit,
-    ConflictGroupItem, ConflictModuleEntry
+    ConflictGroupItem, ConflictModuleEntry, Utility, UtilityEntry
 } from "types.slint";
-import { RulerSettings, RulerWindow, RulerMark } from "ruler.slint";
+import { HomeUtilities } from "utility_views.slint";
+import { RulerSettings, RulerToolbarWindow, RulerWindow, RulerMark } from "ruler.slint";
+import { ShortcutGuideWindow, ShortcutGuideItem, ShortcutGuideSettings } from "shortcut_guide.slint";
 import { BorderPicker } from "border_picker.slint";
 import { ColorEditorWindow } from "color_editor.slint";
 import { TrayFlyoutWindow } from "tray_flyout.slint";
 import { ConflictsWindow } from "conflicts.slint";
+import { AwakeSettings, CropAndLockSettings, MouseUtilitiesSettings, CropOverlayWindow } from "new_tools.slint";
 
 export {
-    Theme, I18n, RulerWindow, RulerMark, BorderPicker, ColorEditorWindow, TrayFlyoutWindow, ConflictsWindow,
+    Theme, I18n, RulerToolbarWindow, RulerWindow, RulerMark,
+    ShortcutGuideWindow, ShortcutGuideItem, CropOverlayWindow,
+    BorderPicker, ColorEditorWindow, TrayFlyoutWindow, ConflictsWindow,
     ColorFormatRow, HistorySwatch, ShadeItem, SearchHit,
-    ConflictGroupItem, ConflictModuleEntry
-}
-
-component SettingLabel inherits VerticalLayout {
-    in property <string> title;
-    in property <string> description;
-
-    horizontal-stretch: 1;
-    alignment: center;
-    spacing: 3px;
-    Text {
-        text: root.title;
-        color: Theme.text-primary;
-        font-size: Theme.body;
-        wrap: word-wrap;
-    }
-    Text {
-        text: root.description;
-        color: Theme.text-secondary;
-        font-size: Theme.caption;
-        wrap: word-wrap;
-    }
+    ConflictGroupItem, ConflictModuleEntry, Utility, UtilityEntry
 }
 
 component TopLevelNavItem inherits Rectangle {
+    in property <string> glyph;
     in property <string> label;
     in property <bool> active: false;
     callback clicked();
 
     height: 38px;
-    border-radius: 4px;
-    background: active ? Theme.bg-nav-selected : (ta.has-hover ? Theme.bg-nav-hover : transparent);
+    border-radius: Theme.radius-control;
+    background: active ? Theme.bg-nav-selected
+        : (ta.pressed ? Theme.bg-nav-pressed : (ta.has-hover ? Theme.bg-nav-hover : transparent));
 
-    animate background { duration: Theme.motion ? 120ms : 0ms; }
+    animate background { duration: Theme.anim-fast; }
 
     HorizontalLayout {
         padding-left: 12px;
         padding-right: 12px;
-        spacing: 15px;
+        spacing: 16px;
         alignment: start;
 
-        @children
+        FluentIcon {
+            glyph: root.glyph;
+            icon-size: 16px;
+            y: (parent.height - self.height) / 2;
+        }
 
         Text {
             text: root.label;
             color: Theme.text-primary;
             font-size: Theme.body;
-            font-weight: 400;
+            font-weight: Theme.body-weight;
             vertical-alignment: center;
         }
     }
@@ -83,51 +71,79 @@ component TopLevelNavItem inherits Rectangle {
     }
 }
 
-/// Uniform square Quick Access tile (exact consistent footprint matching Screenshot 7)
-component QuickAccessTile inherits Rectangle {
+component HomeShortcutRow inherits HorizontalLayout {
     in property <image> icon;
     in property <string> label;
-    callback clicked();
+    in property <[string]> keys: [];
 
-    width: 112px;
-    height: 98px;
-    border-radius: 6px;
-    background: ta.has-hover ? Theme.bg-nav-hover : transparent;
+    min-height: 36px;
+    padding-top: 3px;
+    padding-bottom: 3px;
+    spacing: 12px;
 
-    VerticalLayout {
-        alignment: center;
-        spacing: 8px;
-        padding: 8px;
-
-        HorizontalLayout {
-            alignment: center;
-            Image {
-                source: root.icon;
-                width: 34px;
-                height: 34px;
-                image-fit: contain;
-            }
+    HorizontalLayout {
+        horizontal-stretch: 1;
+        spacing: 16px;
+        Image {
+            source: root.icon;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            image-fit: contain;
         }
+        Text {
+            text: root.label;
+            wrap: word-wrap;
+            color: Theme.text-primary;
+            font-size: Theme.body;
+            font-weight: Theme.body-weight;
+            vertical-alignment: center;
+        }
+    }
+
+    Rectangle {
+        width: max(140px, caps.preferred-width);
+        height: 22px;
+        y: (parent.height - self.height) / 2;
+        caps := KeycapRow {
+            x: 0px;
+            width: self.preferred-width;
+            compact: true;
+            keys: root.keys;
+            accent-style: false;
+        }
+    }
+}
+
+component ExpanderSubRow inherits VerticalLayout {
+    in property <string> label;
+    in property <bool> narrow: false;
+
+    Rectangle { height: 1px; background: Theme.border-subtle; }
+    HorizontalLayout {
+        padding-left: 52px;
+        padding-right: root.narrow ? 16px : 44px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        alignment: space-between;
 
         Text {
             text: root.label;
             color: Theme.text-primary;
-            font-size: 13px;
-            font-weight: 400;
-            horizontal-alignment: center;
+            font-size: Theme.body;
+            font-weight: Theme.body-weight;
+            vertical-alignment: center;
         }
-    }
 
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        @children
     }
 }
 
 export component MainWindow inherits Window {
     title: I18n.app-settings-title;
-    icon: @image-url("../assets/icons/powertoys.png");
+    icon: @image-url("../assets/icons/powertoys.svg");
     default-font-family: Theme.font;
+    default-font-weight: Theme.body-weight;
     default-font-size: Theme.body;
     no-frame: true;
     preferred-width: 1120px;
@@ -136,7 +152,8 @@ export component MainWindow inherits Window {
     min-height: 540px;
     background: Theme.bg-chrome;
 
-    // Navigation: 0=主页, 1=常规, 2=窗口置顶器, 3=颜色选取器
+    // Navigation: 0=Home, 1=General, 2=Window Pinner, 3=Color Picker, 4=Screen Ruler, 5=Shortcut Guide
+    // 6=Awake, 7=Crop And Lock, 8=Mouse Utilities
     in-out property <int> active-page: 0;
     in-out property <bool> is-maximized: false;
 
@@ -146,9 +163,12 @@ export component MainWindow inherits Window {
     private property <bool> drawer-open: false;
     changed compact-nav => { root.drawer-open = false; }
     changed active-page => {
+        content-scroll.content-y = 0px;
+        if (root.active-page != 8) { root.mouse-section = 0; }
         root.drawer-open = false;
-        if (root.active-page == 2) { root.grp-window-open = true; }
-        if (root.active-page >= 3) { root.grp-system-open = true; }
+        if (root.window-page) { root.grp-window-open = true; }
+        if (root.system-page) { root.grp-system-open = true; }
+        if (root.input-page) { root.grp-input-open = true; }
     }
     changed search-popup-open => { if (root.search-popup-open) { root.drawer-open = false; } }
 
@@ -165,12 +185,28 @@ export component MainWindow inherits Window {
         content-scroll.content-y = 0px;
     }
 
-    property <length> search-w: min(516px, root.width - (compact-title ? 260px : 436px));
-    property <length> search-x: compact-title ? 80px : max(218px, (root.width - root.search-w) / 2 + 24px);
+    // Leave 16px after the app icon and room to drag before the caption buttons.
+    private property <length> compact-search-left: 88px;
+    private property <length> search-w: compact-title
+        ? root.width - root.compact-search-left - 187px
+        : min(516px, root.width - 436px);
+    private property <length> search-x: compact-title
+        ? root.compact-search-left
+        : max(212px, (root.width - root.search-w) / 2 + 6px);
 
     // Collapsible Sidebar Groups
     in-out property <bool> grp-system-open: false;
     in-out property <bool> grp-window-open: false;
+    in-out property <bool> grp-input-open: false;
+    private property <bool> system-page: active-page >= 3 && active-page <= 6;
+    private property <bool> window-page: active-page == 2 || active-page == 7;
+    private property <bool> input-page: active-page == 8;
+
+    pure function group-open(page: int) -> bool {
+        if (page == 2 || page == 7) { return root.grp-window-open; }
+        if (page == 8) { return root.grp-input-open; }
+        return page >= 3 && page <= 6 && root.grp-system-open;
+    }
 
     // Inline expanders
     in-out property <bool> aot-border-expanded: true;
@@ -218,6 +254,86 @@ export component MainWindow inherits Window {
     in-out property <int> cp-default-format-idx: 0;
     in-out property <[ColorFormatRow]> cp-formats: [];
 
+    // Screen Ruler Settings
+    in-out property <bool> ruler-enabled;
+    in-out property <[string]> ruler-keys;
+    in-out property <int> ruler-mode;
+    in-out property <bool> ruler-channel;
+    in-out property <int> ruler-units;
+    in-out property <bool> ruler-feet;
+    in-out property <color> ruler-color;
+
+    // Shortcut Guide Settings
+    in-out property <bool> sg-enabled: true;
+    in-out property <[string]> sg-keys: ["Win", "Shift", "/"];
+    in-out property <int> sg-hold-win-action: 1;
+    in-out property <int> sg-hold-duration-ms: 900;
+    in-out property <int> sg-position-idx: 0;
+    in-out property <string> sg-excluded-text: "";
+
+    // Awake and Crop And Lock
+    in-out property <bool> awake-enabled;
+    in-out property <int> awake-mode;
+    in-out property <bool> awake-keep-screen-on;
+    in-out property <int> awake-hours;
+    in-out property <int> awake-minutes;
+    in-out property <bool> crop-enabled;
+    in-out property <[string]> crop-keys;
+
+    // Mouse Utilities
+    in-out property <bool> fmm-enabled;
+    in-out property <int> fmm-activation;
+    in-out property <int> fmm-radius;
+    in-out property <int> fmm-opacity;
+    in-out property <color> fmm-bg-color;
+    in-out property <color> fmm-spot-color;
+    in-out property <string> fmm-excluded-text;
+
+    in-out property <bool> hl-enabled;
+    in-out property <[string]> hl-keys;
+    in-out property <color> hl-left-color;
+    in-out property <color> hl-right-color;
+    in-out property <int> hl-mode: 1;
+    in-out property <color> hl-always-color;
+    in-out property <int> hl-always-opacity;
+    in-out property <int> hl-delay;
+    in-out property <int> ripple-size;
+    in-out property <int> ripple-intensity;
+    in-out property <int> ripple-duration;
+    in-out property <bool> ripple-drag;
+    in-out property <bool> ripple-pulse;
+    in-out property <int> hl-radius;
+    in-out property <int> hl-opacity;
+    in-out property <int> hl-fade-ms;
+
+    in-out property <bool> ch-enabled;
+    in-out property <[string]> ch-keys;
+    in-out property <color> ch-color;
+    in-out property <color> ch-border-color;
+    in-out property <int> ch-opacity;
+    in-out property <int> ch-thickness;
+    in-out property <int> ch-center-radius;
+
+    in property <[UtilityEntry]> utilities;
+    callback utility-toggled(Utility, bool);
+    private property <int> mouse-section: 0;
+
+    function open-utility(tool: Utility) {
+        if (tool == Utility.window-pinner) { root.navigate(2); }
+        else if (tool == Utility.color-picker) { root.navigate(3); }
+        else if (tool == Utility.ruler) { root.navigate(4); }
+        else if (tool == Utility.shortcut-guide) { root.navigate(5); }
+        else if (tool == Utility.awake) { root.navigate(6); }
+        else if (tool == Utility.crop-and-lock) { root.navigate(7); }
+        else {
+            root.mouse-section = tool == Utility.find-my-mouse ? 1 : tool == Utility.highlighter ? 2 : 3;
+            root.navigate(8);
+        }
+    }
+
+    private property <bool> has-tool-shortcut: aot-enabled || cp-enabled || ruler-enabled
+        || sg-enabled || crop-enabled || hl-enabled || ch-enabled;
+
     // Window Control Callbacks
     callback drag-window();
     callback resize-window(int);
@@ -230,30 +346,30 @@ export component MainWindow inherits Window {
     callback search-changed(string);
     callback general-changed();
     callback aot-changed();
-    callback open-border-picker(length, length, bool);
-    in-out property <bool> ruler-enabled;
-    in-out property <[string]> ruler-keys;
-    in-out property <int> ruler-mode;
-    in-out property <bool> ruler-channel;
-    in-out property <int> ruler-units;
-    in-out property <bool> ruler-feet;
-    in-out property <color> ruler-color;
+    callback open-color-picker-flyout(int, length, length);
+    callback awake-changed();
+    callback crop-changed();
+    callback crop-launch();
+    callback mouse-changed();
     callback ruler-launch();
     callback ruler-changed();
+    callback sg-changed();
+    callback sg-edit-hotkey();
+    callback sg-launch();
     callback cp-changed();
     callback cp-set-default-format-idx(int);
     callback cp-toggle-format(string, bool);
     callback cp-launch-picker();
     callback open-conflicts-window();
 
-    // Hotkey Recording Dialog Callbacks (0 = 窗口置顶器, 1 = 颜色选取器)
+    // Hotkey IDs: 0=Pinner, 1=Picker, 2=Ruler, 3=Guide, 4=Crop, 5=Highlighter, 6=Crosshairs, 7=Wrap
     callback open-hotkey-dialog(int);
     callback hotkey-dialog-reset();
     callback hotkey-dialog-clear();
     callback hotkey-dialog-save();
     callback hotkey-dialog-cancel();
 
-    // Hidden FocusScope to cleanly blur search input when clicking anywhere outside it
+    // Hidden FocusScope to cleanly blur search input and dismiss drawer on Escape
     bg-focus := FocusScope {
         key-pressed(event) => {
             if (event.text == Key.Escape && root.drawer-open) {
@@ -273,40 +389,21 @@ export component MainWindow inherits Window {
         VerticalLayout {
             spacing: 0px;
 
-            // ==================== INTEGRATED TITLE BAR WITH CENTERED SEARCH (SCREENSHOT 4 & 5) ====================
+            // ==================== INTEGRATED TITLE BAR WITH SEARCH ====================
             Rectangle {
                 height: 48px;
 
-                // Drag layer + blur search box on click
-                drag-ta := TouchArea {
-                    property <bool> armed: false;
-                    property <length> down-x: 0px;
-                    property <length> down-y: 0px;
-
-                    pointer-event(ev) => {
-                        if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
-                            bg-focus.focus();
-                            root.search-popup-open = false;
-                            self.armed = true;
-                            self.down-x = self.mouse-x;
-                            self.down-y = self.mouse-y;
-                        } else if (ev.kind == PointerEventKind.move && self.armed && self.pressed) {
-                            if (abs(self.mouse-x - self.down-x) > 4px || abs(self.mouse-y - self.down-y) > 4px) {
-                                self.armed = false;
-                                root.drag-window();
-                            }
-                        } else if (ev.kind == PointerEventKind.up && ev.button == PointerEventButton.right) {
-                            self.armed = false;
-                            bg-focus.focus();
-                            root.search-popup-open = false;
-                            root.show-titlebar-menu();
-                        } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
-                            self.armed = false;
-                        }
+                WindowDragArea {
+                    pressed-down => {
+                        bg-focus.focus();
+                        root.search-popup-open = false;
                     }
-                    double-clicked => {
-                        self.armed = false;
-                        root.toggle-maximize-window();
+                    drag-requested => { root.drag-window(); }
+                    double-click-requested => { root.toggle-maximize-window(); }
+                    context-menu-requested => {
+                        bg-focus.focus();
+                        root.search-popup-open = false;
+                        root.show-titlebar-menu();
                     }
                 }
 
@@ -315,36 +412,36 @@ export component MainWindow inherits Window {
                     y: 6px;
                     width: 36px;
                     height: 36px;
-                    border-radius: 5px;
+                    border-radius: Theme.radius-control;
                     background: menu-button.pressed ? Theme.bg-nav-selected
                         : menu-button.has-hover ? Theme.bg-nav-hover : transparent;
+                    animate background { duration: Theme.anim-fast; }
                     accessible-role: button;
-                    accessible-label: I18n.en ? "Toggle navigation" : "展开或收起导航";
+                    accessible-label: I18n.nav-toggle-label;
                     accessible-action-default => { root.toggle-drawer(); }
-                    Text {
-                        text: "\u{e700}";
-                        font-family: "Segoe Fluent Icons";
-                        font-size: 14px;
-                        color: Theme.text-primary;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+
+                    FluentIcon {
+                        glyph: Glyphs.hamburger;
+                        icon-size: 14px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
                     }
                     menu-button := TouchArea {
                         clicked => { root.toggle-drawer(); }
                     }
                 }
 
-                // Left App Icon + Title
+                // App Icon + Title
                 HorizontalLayout {
                     x: root.compact-nav ? 56px : 16px;
                     y: 0px;
                     height: parent.height;
-                    width: 160px;
+                    width: 180px;
                     spacing: 16px;
                     alignment: start;
 
                     Image {
-                        source: @image-url("../assets/icons/powertoys.png");
+                        source: @image-url("../assets/icons/powertoys.svg");
                         width: 16px;
                         height: 16px;
                         y: (parent.height - self.height) / 2;
@@ -353,21 +450,20 @@ export component MainWindow inherits Window {
 
                     if !root.compact-title: Text {
                         text: I18n.app-settings-title;
-                        font-family: "Segoe UI Variable Text";
                         color: Theme.text-primary;
                         font-size: Theme.caption;
-                        font-weight: 400;
+                        font-weight: Theme.body-weight;
                         vertical-alignment: center;
                     }
                 }
 
-                // Leave a draggable gap before the caption buttons.
+                // Centered Search Box
                 Rectangle {
                     x: root.search-x;
                     y: 8px;
                     width: root.search-w;
                     height: 32px;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-control;
                     background: Theme.bg-input;
                     border-width: 1px;
                     border-color: Theme.border-card;
@@ -384,15 +480,15 @@ export component MainWindow inherits Window {
 
                     Rectangle {
                         y: parent.height - self.height;
-                        x: 3px;
-                        width: parent.width - 6px;
+                        x: 2px;
+                        width: parent.width - 4px;
                         height: search-input.has-focus ? 2px : 1px;
                         background: search-input.has-focus ? Theme.accent : Theme.border-input-bottom;
                     }
 
                     HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 9px;
+                        padding-left: 11px;
+                        padding-right: 14px;
                         spacing: 6px;
 
                         Rectangle {
@@ -403,7 +499,7 @@ export component MainWindow inherits Window {
                                 text: I18n.search-placeholder;
                                 color: Theme.text-secondary;
                                 font-size: Theme.body;
-                                font-weight: 400;
+                                font-weight: Theme.body-weight;
                                 horizontal-alignment: left;
                                 vertical-alignment: center;
                                 x: 0px;
@@ -431,14 +527,16 @@ export component MainWindow inherits Window {
                             width: 22px;
                             height: 22px;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 4px;
+                            border-radius: Theme.radius-control;
                             background: clr-s.has-hover ? Theme.bg-nav-hover : transparent;
-                            Text {
-                                text: "×";
-                                color: Theme.text-secondary;
-                                font-size: 13px;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
+                            animate background { duration: Theme.anim-fast; }
+
+                            FluentIcon {
+                                glyph: Glyphs.cancel;
+                                icon-size: 10px;
+                                icon-color: Theme.text-secondary;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
                             }
                             clr-s := TouchArea {
                                 mouse-cursor: pointer;
@@ -451,13 +549,16 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        IconSearch {
+                        FluentIcon {
+                            glyph: Glyphs.search;
+                            icon-size: 12px;
+                            icon-color: Theme.dark ? #d8d8d8 : Theme.text-primary;
                             y: (parent.height - self.height) / 2;
                         }
                     }
                 }
 
-                // Right Caption Buttons (-, [], X)
+                // Right Caption Buttons
                 HorizontalLayout {
                     x: parent.width - 138px;
                     y: 0px;
@@ -465,23 +566,13 @@ export component MainWindow inherits Window {
                     height: 36px;
                     spacing: 0px;
 
-                    CaptionButton {
-                        kind: 0;
-                        clicked => { root.minimize-window(); }
-                    }
-                    CaptionButton {
-                        kind: 1;
-                        maximized: root.is-maximized;
-                        clicked => { root.toggle-maximize-window(); }
-                    }
-                    CaptionButton {
-                        kind: 2;
-                        clicked => { root.close-window(); }
-                    }
+                    CaptionButton { kind: 0; clicked => { root.minimize-window(); } }
+                    CaptionButton { kind: 1; maximized: root.is-maximized; clicked => { root.toggle-maximize-window(); } }
+                    CaptionButton { kind: 2; clicked => { root.close-window(); } }
                 }
             }
 
-            // Keep the same navigation tree and group state in both modes.
+            // ==================== MAIN BODY (NAVIGATION + CONTENT) ====================
             Rectangle {
                 vertical-stretch: 1;
                 clip: true;
@@ -494,24 +585,25 @@ export component MainWindow inherits Window {
 
                 sidebar := Rectangle {
                     z: 2;
-                    // Only animate an explicit toggle, never the layout breakpoint.
                     property <float> reveal: root.drawer-open ? 1 : 0;
-                    animate reveal { duration: root.compact-nav && Theme.motion ? 200ms : 0ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+                    animate reveal {
+                        duration: root.compact-nav ? Theme.anim-normal : 0ms;
+                        easing: cubic-bezier(0.1, 0.9, 0.2, 1);
+                    }
                     visible: !root.compact-nav || reveal > 0;
                     x: root.compact-nav ? (reveal - 1) * (self.width + 32px) : 0px;
                     y: 0px;
-                    width: root.compact-nav ? 320px : 264px;
+                    width: Theme.nav-pane-width;
                     height: parent.height;
                     background: root.compact-nav ? Theme.bg-flyout : transparent;
 
-                    border-radius: root.compact-nav ? 8px : 0px;
+                    border-radius: root.compact-nav ? Theme.radius-overlay : 0px;
                     border-width: root.compact-nav ? 1px : 0px;
                     border-color: Theme.border-card;
                     drop-shadow-blur: root.compact-nav ? 16px : 0px;
                     drop-shadow-offset-y: 4px;
                     drop-shadow-color: root.compact-nav ? (Theme.dark ? #00000066 : #00000024) : transparent;
 
-                    // Clicking empty sidebar blurs search input
                     TouchArea {
                         clicked => {
                             bg-focus.focus();
@@ -522,30 +614,31 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         padding-left: 4px;
                         padding-right: 4px;
-                        padding-top: 6px;
+                        padding-top: 0px;
                         padding-bottom: 10px;
                         spacing: 2px;
 
                         home-nav := TopLevelNavItem {
+                            glyph: Glyphs.home;
                             label: I18n.nav-home;
                             active: root.active-page == 0;
                             clicked => { root.navigate(0); }
-                            IconHome { y: (parent.height - self.height) / 2; }
                         }
 
                         general-nav := TopLevelNavItem {
+                            glyph: Glyphs.settings;
                             label: I18n.nav-general;
                             active: root.active-page == 1;
                             clicked => { root.navigate(1); }
-                            IconSettings { y: (parent.height - self.height) / 2; }
                         }
 
+                        // Subtle WinUI 3 NavigationViewItemSeparator
                         Rectangle {
-                            height: 16px;
+                            height: 9px;
                             Rectangle {
-                                y: 8px;
-                                x: -3px;
-                                width: parent.width + 6px;
+                                y: 4px;
+                                x: 0px;
+                                width: parent.width;
                                 height: 1px;
                                 background: Theme.border-subtle;
                             }
@@ -555,58 +648,109 @@ export component MainWindow inherits Window {
                             property <length> row-gap: 2px;
                             vertical-stretch: 1;
                             VerticalLayout {
-                                spacing: nav-scroll.row-gap;
+                                spacing: 0px;
                                 alignment: start;
 
                                 system-nav := NavGroupHeader {
                                     icon: @image-url("../assets/icons/system_tools.png");
                                     label: I18n.nav-system-tools;
+                                    active: root.system-page && !root.grp-system-open;
                                     expanded <=> root.grp-system-open;
                                 }
-                                if root.grp-system-open: NavChildItem {
-                                    icon: @image-url("../assets/icons/color_picker.png");
-                                    label: I18n.mod-cp;
-                                    active: root.active-page == 3;
-                                    clicked => { root.navigate(3); }
-                                }
-
-                                if root.grp-system-open: NavChildItem {
-                                    icon: @image-url("../assets/icons/screen_ruler.png");
-                                    label: I18n.mod-ruler;
-                                    active: root.active-page == 4;
-                                    clicked => { root.navigate(4); }
+                                system-items := NavChildren {
+                                    expanded: root.grp-system-open;
+                                    count: 4;
+                                    gap: nav-scroll.row-gap;
+                                    NavChildItem {
+                                        icon: @image-url("../assets/icons/color_picker.png");
+                                        label: I18n.mod-cp;
+                                        active: root.active-page == 3;
+                                        clicked => { root.navigate(3); }
+                                    }
+                                    NavChildItem {
+                                        icon: @image-url("../assets/icons/screen_ruler.png");
+                                        label: I18n.mod-ruler;
+                                        active: root.active-page == 4;
+                                        clicked => { root.navigate(4); }
+                                    }
+                                    NavChildItem {
+                                        icon: @image-url("../assets/icons/shortcut_guide.png");
+                                        label: I18n.mod-sg;
+                                        active: root.active-page == 5;
+                                        clicked => { root.navigate(5); }
+                                    }
+                                    NavChildItem {
+                                        icon: @image-url("../assets/icons/awake.png");
+                                        label: I18n.mod-awake;
+                                        active: root.active-page == 6;
+                                        clicked => { root.navigate(6); }
+                                    }
                                 }
 
                                 window-nav := NavGroupHeader {
                                     icon: @image-url("../assets/icons/windowing_layouts.png");
                                     label: I18n.nav-window-layout;
+                                    active: root.window-page && !root.grp-window-open;
                                     expanded <=> root.grp-window-open;
                                 }
-                                if root.grp-window-open: NavChildItem {
-                                    icon: @image-url("../assets/icons/always_on_top.png");
-                                    label: I18n.mod-aot;
-                                    active: root.active-page == 2;
-                                    clicked => { root.navigate(2); }
+                                window-items := NavChildren {
+                                    expanded: root.grp-window-open;
+                                    count: 2;
+                                    gap: nav-scroll.row-gap;
+                                    NavChildItem {
+                                        icon: @image-url("../assets/icons/always_on_top.png");
+                                        label: I18n.mod-aot;
+                                        active: root.active-page == 2;
+                                        clicked => { root.navigate(2); }
+                                    }
+                                    NavChildItem {
+                                        icon: @image-url("../assets/icons/crop_and_lock.png");
+                                        label: I18n.mod-crop;
+                                        active: root.active-page == 7;
+                                        clicked => { root.navigate(7); }
+                                    }
+                                }
+
+                                input-nav := NavGroupHeader {
+                                    icon: @image-url("../assets/icons/input_output.png");
+                                    label: I18n.nav-input-output;
+                                    active: root.input-page && !root.grp-input-open;
+                                    expanded <=> root.grp-input-open;
+                                }
+                                input-items := NavChildren {
+                                    expanded: root.grp-input-open;
+                                    count: 1;
+                                    gap: nav-scroll.row-gap;
+                                    NavChildItem {
+                                        icon: @image-url("../assets/icons/mouse_utilities.png");
+                                        label: I18n.mod-mouse;
+                                        active: root.input-page;
+                                        clicked => { root.navigate(8); }
+                                    }
                                 }
                             }
                         }
                     }
 
+                    // WinUI 3 NavigationView SelectionIndicator with stretch animation (250ms)
                     marker := Rectangle {
-                        property <bool> child: root.active-page == 2 ? root.grp-window-open
-                            : root.active-page >= 3 && root.grp-system-open;
+                        property <bool> child: root.group-open(root.active-page);
                         property <int> selection: root.active-page * 2 + (child ? 1 : 0);
                         property <int> previous: -1;
                         property <int> current: -1;
                         property <length> old-y;
                         property <duration> started;
                         property <bool> moving;
+                        property <length> header-y: root.system-page ? system-nav.y
+                            : root.window-page ? window-nav.y : input-nav.y;
+                        property <int> child-row: root.system-page ? root.active-page - 2
+                            : root.active-page == 7 ? 2 : 1;
                         property <length> target: root.active-page == 0 ? home-nav.y
                             : root.active-page == 1 ? general-nav.y
-                            : nav-scroll.y + nav-scroll.content-y + (root.active-page >= 3
-                                ? system-nav.y + (child ? (root.active-page - 2) * (system-nav.height + nav-scroll.row-gap) : 0px)
-                                : window-nav.y + (child ? window-nav.height + nav-scroll.row-gap : 0px));
+                            : nav-scroll.y + nav-scroll.content-y + header-y
+                                + (child ? child-row * (system-nav.height + nav-scroll.row-gap) : 0px);
                         property <length> last-y;
+
                         init => {
                             current = selection;
                             last-y = target;
@@ -621,10 +765,11 @@ export component MainWindow inherits Window {
                             }
                             last-y = target;
                         }
+
                         property <bool> cross: mod(previous, 2) != mod(current, 2);
                         property <bool> folding: floor(previous / 2) == floor(current / 2);
                         property <float> t: !moving || !Theme.motion ? 1
-                            : clamp((animation-tick() - started) / 320ms, 0, 1);
+                            : clamp((animation-tick() - started) / 250ms, 0, 1);
                         changed t => { if (t >= 1) { moving = false; } }
                         property <float> fast: 1 - (1 - t) * (1 - t) * (1 - t);
                         property <float> slow: t * t * (3 - 2 * t);
@@ -632,18 +777,19 @@ export component MainWindow inherits Window {
                         property <length> back: old-y + (target - old-y) * slow;
                         x: home-nav.x;
                         y: (home-nav.height - 16px) / 2;
-                        width: 0px; height: 0px;
+                        width: 0px;
+                        height: 0px;
 
-                        // Same-level motion stretches one marker. Across levels each end stays in its own column.
                         for outgoing in [false, true]: Rectangle {
                             property <bool> nested: outgoing ? mod(marker.previous, 2) == 1 : marker.child;
                             property <bool> horizontal: marker.cross && marker.folding && nested;
                             property <float> amount: !marker.cross ? 1 : outgoing ? 1 - marker.slow : marker.fast;
-                            // A collapsed group removes its child rows immediately.
-                            property <bool> row-present: !nested || (floor(marker.previous / 2) == 2
-                                ? root.grp-window-open : root.grp-system-open);
+                            property <bool> row-present: !nested || root.group-open(floor(marker.previous / 2));
                             visible: !outgoing || (row-present && marker.cross && marker.t < 1);
                             x: nested ? Theme.nav-child-indent : 0px;
+                            property <float> reveal: root.window-page ? window-items.progress
+                                : root.input-page ? input-items.progress : system-items.progress;
+                            opacity: !outgoing && nested ? clamp((reveal - 0.75) * 4, 0, 1) : 1;
                             width: 3px * (horizontal ? amount : 1);
                             height: !marker.cross ? 16px + abs(marker.front - marker.back)
                                 : 16px * (horizontal ? 1 : amount);
@@ -656,21 +802,22 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                // RIGHT CONTENT AREA (Sticky page title)
+                // ==================== RIGHT CONTENT AREA ====================
                 content-canvas := Rectangle {
                     x: root.compact-nav ? 0px : sidebar.width;
                     y: 0px;
                     width: parent.width - self.x;
                     height: parent.height;
-                    property <length> page-width: min(self.width - (root.compact-nav ? 54px : 84px), 1020px);
+                    property <length> page-width: min(self.width - (root.active-page == 0 ? 38px : 40px), 1020px);
+                    property <length> page-inset: (self.width - page-width) / 2 - (root.active-page == 0 ? 1px : 0px);
                     clip: true;
 
                     VerticalLayout {
                         spacing: 0px;
 
-                        // STICKY FIXED PAGE TITLE BAR (remains pinned at top when scrolling!)
+                        // Sticky Page Title Bar
                         Rectangle {
-                            height: 68px;
+                            height: root.active-page == 0 ? 52px : 60px;
 
                             TouchArea {
                                 clicked => {
@@ -680,36 +827,135 @@ export component MainWindow inherits Window {
                             }
 
                             Rectangle {
-                                x: (parent.width - 14px - self.width) / 2;
+                                x: content-canvas.page-inset;
                                 y: 0px;
                                 width: content-canvas.page-width;
                                 height: parent.height;
 
                                 Text {
                                     x: 0px;
-                                    y: 4px;
+                                    y: 1px;
                                     text: root.active-page == 0 ? I18n.nav-home
                                         : root.active-page == 1 ? I18n.nav-general
                                         : root.active-page == 2 ? I18n.mod-aot
-                                        : root.active-page == 4 ? I18n.mod-ruler : I18n.mod-cp;
+                                        : root.active-page == 3 ? I18n.mod-cp
+                                        : root.active-page == 4 ? I18n.mod-ruler
+                                        : root.active-page == 5 ? I18n.mod-sg
+                                        : root.active-page == 6 ? I18n.mod-awake
+                                        : root.active-page == 7 ? I18n.mod-crop : I18n.mod-mouse;
                                     color: Theme.text-primary;
                                     font-size: Theme.title;
-                                    font-weight: Theme.heading-weight;
+                                    font-weight: Theme.title-weight;
                                 }
                             }
                         }
 
-                        // SCROLLABLE BODY BELOW FIXED PAGE TITLE
+                        // Keep the version and conflict action outside the card viewport.
+                        if root.active-page == 0: Rectangle {
+                            height: 93px;
+                            HorizontalLayout {
+                                x: content-canvas.page-inset;
+                                y: 0px;
+                                width: content-canvas.page-width;
+                                height: 80px;
+                                spacing: 16px;
+                                alignment: space-between;
+
+                                HorizontalLayout {
+                                    horizontal-stretch: 2;
+                                    spacing: 16px;
+                                    alignment: start;
+
+                                    Rectangle {
+                                        width: 120px;
+                                        height: 80px;
+                                        border-radius: Theme.radius-card;
+                                        clip: true;
+                                        Image {
+                                            source: Theme.dark
+                                                ? @image-url("../assets/modules/pt_dark.png")
+                                                : @image-url("../assets/modules/pt_light.png");
+                                            width: parent.width;
+                                            height: parent.height;
+                                            image-fit: cover;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 2px;
+                                        Text {
+                                            text: "RustToys";
+                                            color: Theme.text-primary;
+                                            font-size: Theme.body;
+                                            font-weight: Theme.heading-weight;
+                                        }
+                                        Text {
+                                            text: root.app-version;
+                                            color: Theme.text-secondary;
+                                            font-size: Theme.caption;
+                                            font-weight: Theme.body-weight;
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    border-radius: Theme.radius-card;
+                                    background: conflict-badge-ta.has-hover ? Theme.bg-nav-hover : transparent;
+                                    animate background { duration: Theme.anim-fast; }
+
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 12px;
+                                        padding-top: 6px;
+                                        padding-bottom: 6px;
+                                        spacing: 16px;
+                                        alignment: center;
+
+                                        if root.conflict-count > 0: IconWarningBadge {
+                                            y: (parent.height - self.height) / 2;
+                                        }
+                                        if root.conflict-count == 0: FluentIcon {
+                                            glyph: Glyphs.shortcut;
+                                            icon-size: 20px;
+                                            y: (parent.height - self.height) / 2;
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            spacing: 1px;
+                                            Text {
+                                                text: I18n.home-conflicts-title;
+                                                color: Theme.text-primary;
+                                                font-size: Theme.body;
+                                                font-weight: Theme.heading-weight;
+                                            }
+                                            Text {
+                                                text: I18n.format-conflicts(root.conflict-count);
+                                                color: Theme.text-secondary;
+                                                font-size: Theme.caption;
+                                                font-weight: Theme.body-weight;
+                                            }
+                                        }
+                                    }
+
+                                    conflict-badge-ta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.open-conflicts-window(); }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Scrollable Body
                         content-scroll := ScrollView {
                             vertical-stretch: 1;
-                            content-width: content-canvas.width - 14px;
-                            content-height: max(self.height, inner-vl.preferred-height + 44px);
+                            content-width: content-canvas.width;
+                            content-height: max(self.height, inner-vl.preferred-height + (root.active-page == 0 ? 16px : 44px));
 
                             Rectangle {
-                                width: content-canvas.width - 14px;
-                                height: max(content-scroll.height, inner-vl.preferred-height + 44px);
+                                width: content-canvas.width;
+                                height: content-scroll.content-height;
 
-                                // Clicking any blank space inside scroll canvas blurs search input
                                 TouchArea {
                                     clicked => {
                                         bg-focus.focus();
@@ -717,10 +963,9 @@ export component MainWindow inherits Window {
                                     }
                                 }
 
-                                // Centered responsive max-width container matching Screenshot 5 & 7
                                 Rectangle {
-                                    x: (parent.width - self.width) / 2;
-                                    y: 6px;
+                                    x: content-canvas.page-inset;
+                                    y: root.active-page == 0 ? 0px : 4px;
                                     width: content-canvas.page-width;
                                     height: inner-vl.preferred-height;
 
@@ -732,397 +977,163 @@ export component MainWindow inherits Window {
                                         spacing: 16px;
                                         alignment: start;
 
-                                    // ==================== PAGE 0: 主页 (EXACT SCREENSHOT 7 PROPORTIONS) ====================
-                                    if root.active-page == 0: VerticalLayout {
-                                        spacing: 18px;
+                                        // ==================== PAGE 0: HOME ====================
+                                        if root.active-page == 0: PageContainer {
 
-                                        // Top Status Bar
-                                        HorizontalLayout {
-                                            spacing: 24px;
-                                            alignment: space-between;
+                                            // Dashboard Cards (Responsive 2-column / stacked)
+                                            cards := Rectangle {
+                                                property <bool> stacked: self.width < 632px;
+                                                property <length> list-width: min(400px, (self.width - gap) * 0.51);
+                                                property <length> gap: 16px;
+                                                height: stacked ? shortcuts.height + gap + utilities.height : max(shortcuts.height, utilities.height);
 
-                                            HorizontalLayout {
-                                                horizontal-stretch: 2;
-                                                spacing: 16px;
-                                                alignment: start;
+                                                shortcuts := VerticalLayout {
+                                                    x: 0px;
+                                                    y: 0px;
+                                                    width: cards.stacked ? cards.width : cards.width - cards.gap - cards.list-width;
+                                                    height: self.preferred-height;
+                                                    spacing: 16px;
 
-                                                Rectangle {
-                                                    width: 112px;
-                                                    height: 66px;
-                                                    border-radius: 6px;
-                                                    clip: true;
-                                                    border-width: 1px;
-                                                    border-color: Theme.border-subtle;
-                                                    Image {
-                                                        source: Theme.dark
-                                                            ? @image-url("../assets/modules/pt_dark.png")
-                                                            : @image-url("../assets/modules/pt_light.png");
-                                                        width: 112px;
-                                                        height: 66px;
-                                                        image-fit: cover;
-                                                    }
-                                                }
+                                                    // Quick Access Card
+                                                    Rectangle {
+                                                        background: Theme.bg-card;
+                                                        border-radius: Theme.radius-overlay;
+                                                        border-width: 1px;
+                                                        border-color: Theme.border-card;
 
-                                                VerticalLayout {
-                                                    alignment: center;
-                                                    spacing: 2px;
-                                                    Text {
-                                                        text: "RustToys";
-                                                        color: Theme.text-primary;
-                                                        font-size: Theme.body;
-                                                        font-weight: 500;
-                                                    }
-                                                    Text {
-                                                        text: root.app-version;
-                                                        color: Theme.text-secondary;
-                                                        font-size: Theme.caption;
-                                                    }
-                                                }
-                                            }
+                                                        VerticalLayout {
+                                                            padding: 16px;
+                                                            spacing: 12px;
 
-                                            Rectangle {
-                                                border-radius: 6px;
-                                                background: conflict-badge-ta.has-hover ? Theme.bg-nav-hover : transparent;
-
-                                                HorizontalLayout {
-                                                    padding-left: 10px;
-                                                    padding-right: 12px;
-                                                    padding-top: 6px;
-                                                    padding-bottom: 6px;
-                                                    spacing: 10px;
-                                                    alignment: center;
-                                                    if root.conflict-count > 0: IconWarningBadge {
-                                                        y: (parent.height - self.height) / 2;
-                                                    }
-                                                    if root.conflict-count == 0: IconCheckBadge {
-                                                        y: (parent.height - self.height) / 2;
-                                                    }
-                                                    VerticalLayout {
-                                                        alignment: center;
-                                                        spacing: 1px;
-                                                        Text {
-                                                            text: I18n.home-conflicts-title;
-                                                            color: Theme.text-primary;
-                                                            font-size: Theme.body;
-                                                        }
-                                                        Text {
-                                                            text: root.conflict-count > 0
-                                                                ? (I18n.en
-                                                                    ? (root.conflict-count == 1 ? "1 conflict found" : (root.conflict-count + " conflicts found"))
-                                                                    : ("发现 " + root.conflict-count + " 个冲突"))
-                                                                : I18n.home-conflicts-none;
-                                                            color: root.conflict-count > 0 ? Theme.warning : Theme.text-secondary;
-                                                            font-size: Theme.caption;
-                                                        }
-                                                    }
-                                                }
-
-                                                conflict-badge-ta := TouchArea {
-                                                    mouse-cursor: pointer;
-                                                    clicked => { root.open-conflicts-window(); }
-                                                }
-                                            }
-                                        }
-
-                                        // Stack the cards before shortcuts and utility switches compete for space.
-                                        cards := Rectangle {
-                                            property <bool> stacked: self.width < 700px;
-                                            property <length> gap: 16px;
-                                            height: stacked ? shortcuts.height + gap + utilities.height : max(shortcuts.height, utilities.height);
-
-                                            shortcuts := VerticalLayout {
-                                                x: 0px;
-                                                y: 0px;
-                                                width: cards.stacked ? cards.width : (cards.width - cards.gap) * 0.58;
-                                                height: self.preferred-height;
-                                                spacing: 16px;
-
-                                                // Quick Access Card (launchable tools)
-                                                Rectangle {
-                                                    background: Theme.bg-card;
-                                                    border-radius: 8px;
-                                                    border-width: 1px;
-                                                    border-color: Theme.border-card;
-
-                                                    VerticalLayout {
-                                                        padding: 18px;
-                                                        spacing: 14px;
-
-                                                        Text {
-                                                            text: I18n.home-quick-access;
-                                                            color: Theme.text-primary;
-                                                            font-size: 16px;
-                                                            font-weight: Theme.heading-weight;
-                                                        }
-
-                                                        HorizontalLayout {
-                                                            spacing: 8px;
-                                                            alignment: start;
-                                                            if root.cp-enabled: QuickAccessTile {
-                                                                icon: @image-url("../assets/icons/color_picker.png");
-                                                                label: I18n.mod-cp;
-                                                                clicked => { root.cp-launch-picker(); }
+                                                            Text {
+                                                                text: I18n.home-quick-access;
+                                                                color: Theme.text-primary;
+                                                                font-size: Theme.body-large;
+                                                                font-weight: Theme.heading-weight;
                                                             }
-                                                            if root.ruler-enabled: QuickAccessTile {
-                                                                icon: @image-url("../assets/icons/screen_ruler.png");
-                                                                label: I18n.mod-ruler;
-                                                                clicked => { root.ruler-launch(); }
+
+                                                            HorizontalLayout {
+                                                                spacing: 4px;
+                                                                alignment: start;
+                                                                if root.cp-enabled: QuickAccessTile {
+                                                                    icon: @image-url("../assets/icons/color_picker.png");
+                                                                    label: I18n.mod-cp;
+                                                                    clicked => { root.cp-launch-picker(); }
+                                                                }
+                                                                if root.ruler-enabled: QuickAccessTile {
+                                                                    icon: @image-url("../assets/icons/screen_ruler.png");
+                                                                    label: I18n.mod-ruler;
+                                                                    clicked => { root.ruler-launch(); }
+                                                                }
+                                                                if root.sg-enabled: QuickAccessTile {
+                                                                    icon: @image-url("../assets/icons/shortcut_guide.png");
+                                                                    label: I18n.mod-sg;
+                                                                    clicked => { root.sg-launch(); }
+                                                                }
+                                                                if root.crop-enabled: QuickAccessTile {
+                                                                    icon: @image-url("../assets/icons/crop_and_lock.png");
+                                                                    label: I18n.mod-crop;
+                                                                    clicked => { root.crop-launch(); }
+                                                                }
                                                             }
                                                         }
                                                     }
-                                                }
 
-                                                // Shortcuts Card (ample width so keycaps NEVER overlap or overflow)
-                                                Rectangle {
-                                                    background: Theme.bg-card;
-                                                    border-radius: 8px;
-                                                    border-width: 1px;
-                                                    border-color: Theme.border-card;
+                                                    // Shortcuts Card
+                                                    Rectangle {
+                                                        background: Theme.bg-card;
+                                                        border-radius: Theme.radius-overlay;
+                                                        border-width: 1px;
+                                                        border-color: Theme.border-card;
 
-                                                    VerticalLayout {
-                                                        padding: 18px;
-                                                        spacing: 12px;
+                                                        VerticalLayout {
+                                                            padding: 16px;
+                                                            spacing: 0px;
 
-                                                        Text {
+                                                            Text {
+                                                                height: 36px;
                                                             text: I18n.home-shortcuts;
-                                                            color: Theme.text-primary;
-                                                            font-size: 16px;
-                                                            font-weight: Theme.heading-weight;
-                                                        }
-
-                                                        if !root.aot-enabled && !root.cp-enabled && !root.ruler-enabled: Text {
-                                                            text: I18n.en ? "Enable a utility to see its shortcut." : "启用实用程序后，这里会显示对应的快捷方式。";
-                                                            color: Theme.text-secondary;
-                                                            font-size: Theme.body;
-                                                            wrap: word-wrap;
-                                                        }
-                                                        if root.aot-enabled: HorizontalLayout {
-                                                            min-height: 30px;
-                                                            spacing: 12px;
-
-                                                            HorizontalLayout {
-                                                                spacing: 10px;
-                                                                Image {
-                                                                    source: @image-url("../assets/icons/always_on_top.png");
-                                                                    width: 18px;
-                                                                    height: 18px;
-                                                                    y: (parent.height - self.height) / 2;
-                                                                    image-fit: contain;
-                                                                }
-                                                                Text {
-                                                                    text: I18n.home-activate-aot;
-                                                                    wrap: word-wrap;
-                                                                    color: Theme.text-primary;
-                                                                    font-size: Theme.body;
-                                                                    font-weight: 400;
-                                                                    vertical-alignment: center;
-                                                                }
+                                                                color: Theme.text-primary;
+                                                                font-size: Theme.body-large;
+                                                                font-weight: Theme.heading-weight;
                                                             }
 
-                                                            Rectangle { horizontal-stretch: 1; }
-
-                                                            Rectangle {
-                                                                height: 28px;
-                                                                y: (parent.height - self.height) / 2;
-                                                                KeycapRow {
-                                                                    keys: root.aot-keys;
-                                                                    accent-style: false;
-                                                                }
-                                                            }
-                                                        }
-
-                                                        if root.aot-enabled && root.cp-enabled: Rectangle { height: 1px; background: Theme.border-subtle; }
-
-                                                        if root.cp-enabled: HorizontalLayout {
-                                                            min-height: 30px;
-                                                            spacing: 12px;
-
-                                                            HorizontalLayout {
-                                                                spacing: 10px;
-                                                                Image {
-                                                                    source: @image-url("../assets/icons/color_picker.png");
-                                                                    width: 18px;
-                                                                    height: 18px;
-                                                                    y: (parent.height - self.height) / 2;
-                                                                    image-fit: contain;
-                                                                }
-                                                                Text {
-                                                                    text: I18n.home-activate-cp;
-                                                                    wrap: word-wrap;
-                                                                    color: Theme.text-primary;
-                                                                    font-size: Theme.body;
-                                                                    font-weight: 400;
-                                                                    vertical-alignment: center;
-                                                                }
+                                                            if !root.has-tool-shortcut: Text {
+                                                                text: I18n.home-shortcuts-empty;
+                                                                color: Theme.text-secondary;
+                                                                font-size: Theme.body;
+                                                                font-weight: Theme.body-weight;
+                                                                wrap: word-wrap;
                                                             }
 
-                                                            Rectangle { horizontal-stretch: 1; }
-
-                                                            Rectangle {
-                                                                height: 28px;
-                                                                y: (parent.height - self.height) / 2;
-                                                                KeycapRow {
-                                                                    keys: root.cp-keys;
-                                                                    accent-style: false;
-                                                                }
+                                                            if root.aot-enabled: HomeShortcutRow {
+                                                                icon: @image-url("../assets/icons/always_on_top.png");
+                                                                label: I18n.home-activate-aot;
+                                                                keys: root.aot-keys;
                                                             }
-                                                        }
-                                                        if root.ruler-enabled && (root.aot-enabled || root.cp-enabled): Rectangle { height: 1px; background: Theme.border-subtle; }
-
-                                                        if root.ruler-enabled: HorizontalLayout {
-                                                            min-height: 30px;
-                                                            spacing: 12px;
-
-                                                            HorizontalLayout {
-                                                                spacing: 10px;
-                                                                Image {
-                                                                    source: @image-url("../assets/icons/screen_ruler.png");
-                                                                    width: 18px;
-                                                                    height: 18px;
-                                                                    y: (parent.height - self.height) / 2;
-                                                                    image-fit: contain;
-                                                                }
-                                                                Text {
-                                                                    text: I18n.en ? "Activate Screen Ruler" : "激活屏幕标尺";
-                                                                    wrap: word-wrap;
-                                                                    color: Theme.text-primary;
-                                                                    font-size: Theme.body;
-                                                                    font-weight: 400;
-                                                                    vertical-alignment: center;
-                                                                }
+                                                            if root.cp-enabled: HomeShortcutRow {
+                                                                icon: @image-url("../assets/icons/color_picker.png");
+                                                                label: I18n.home-activate-cp;
+                                                                keys: root.cp-keys;
                                                             }
-
-                                                            Rectangle { horizontal-stretch: 1; }
-
-                                                            Rectangle {
-                                                                height: 28px;
-                                                                y: (parent.height - self.height) / 2;
-                                                                KeycapRow {
-                                                                    keys: root.ruler-keys;
-                                                                    accent-style: false;
-                                                                }
+                                                            if root.ruler-enabled: HomeShortcutRow {
+                                                                icon: @image-url("../assets/icons/screen_ruler.png");
+                                                                label: I18n.home-activate-ruler;
+                                                                keys: root.ruler-keys;
+                                                            }
+                                                            if root.sg-enabled: HomeShortcutRow {
+                                                                icon: @image-url("../assets/icons/shortcut_guide.png");
+                                                                label: I18n.home-activate-sg;
+                                                                keys: root.sg-keys;
+                                                            }
+                                                            if root.crop-enabled: HomeShortcutRow {
+                                                                icon: @image-url("../assets/icons/crop_and_lock.png");
+                                                                label: I18n.home-activate-crop;
+                                                                keys: root.crop-keys;
+                                                            }
+                                                            if root.hl-enabled: HomeShortcutRow {
+                                                                icon: @image-url("../assets/icons/mouse_highlighter.png");
+                                                                label: I18n.home-activate-highlighter;
+                                                                keys: root.hl-keys;
+                                                            }
+                                                            if root.ch-enabled: HomeShortcutRow {
+                                                                icon: @image-url("../assets/icons/mouse_crosshairs.png");
+                                                                label: I18n.home-activate-crosshairs;
+                                                                keys: root.ch-keys;
                                                             }
                                                         }
                                                     }
                                                 }
-                                            }
 
-                                            utilities := Rectangle {
-                                                x: cards.stacked ? 0px : shortcuts.width + cards.gap;
-                                                y: cards.stacked ? shortcuts.height + cards.gap : 0px;
-                                                width: cards.width - self.x;
-                                                height: cards.stacked ? self.preferred-height : max(self.preferred-height, shortcuts.height);
-                                                background: Theme.bg-card;
-                                                border-radius: 8px;
-                                                border-width: 1px;
-                                                border-color: Theme.border-card;
-
-                                                VerticalLayout {
-                                                    padding-top: 16px;
-                                                    padding-bottom: 8px;
-                                                    spacing: 0px;
-                                                    alignment: start;
-
-                                                    HorizontalLayout {
-                                                        padding-left: 18px;
-                                                        padding-right: 12px;
-                                                        padding-bottom: 8px;
-                                                        alignment: space-between;
-
-                                                        Text {
-                                                            text: I18n.home-utilities;
-                                                            color: Theme.text-primary;
-                                                            font-size: 16px;
-                                                            font-weight: Theme.heading-weight;
-                                                            vertical-alignment: center;
-                                                        }
-
-                                                        SortButton {
-                                                            by-status: root.sort-by-status;
-                                                            choose(v) => { root.sort-changed(v); }
-                                                        }
-                                                    }
-
-                                                    UtilitiesList {
-                                                        by-status: root.sort-by-status;
-                                                        aot-enabled <=> root.aot-enabled;
-                                                        cp-enabled <=> root.cp-enabled;
-                                                        ruler-enabled <=> root.ruler-enabled;
-                                                        toggled(page, v) => {
-                                                            if (page == 2) { root.aot-changed(); }
-                                                            if (page == 3) { root.cp-changed(); }
-                                                            if (page == 4) { root.ruler-changed(); }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // ==================== PAGE 1: 常规 ====================
-                                    if root.active-page == 1: VerticalLayout {
-                                        spacing: 8px;
-
-                                        HorizontalLayout {
-                                            spacing: 20px;
-                                            alignment: start;
-
-                                            Rectangle {
-                                                width: 176px;
-                                                height: 106px;
-                                                border-radius: 6px;
-                                                clip: true;
-                                                border-width: 1px;
-                                                border-color: Theme.border-subtle;
-                                                Image {
-                                                    source: Theme.dark
-                                                        ? @image-url("../assets/modules/pt_dark.png")
-                                                        : @image-url("../assets/modules/pt_light.png");
-                                                    width: 176px;
-                                                    height: 106px;
-                                                    image-fit: cover;
-                                                }
-                                            }
-
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                alignment: start;
-                                                padding-top: 4px;
-                                                spacing: 8px;
-
-                                                Text {
-                                                    text: I18n.gen-hero-desc;
-                                                    color: Theme.text-primary;
-                                                    font-size: Theme.body;
-                                                    font-weight: 400;
-                                                    wrap: word-wrap;
+                                                // Utilities Card
+                                                utilities := HomeUtilities {
+                                                    x: cards.stacked ? 0px : shortcuts.width + cards.gap;
+                                                    y: cards.stacked ? shortcuts.height + cards.gap : 0px;
+                                                    width: cards.width - self.x;
+                                                    by-status: root.sort-by-status;
+                                                    entries: root.utilities;
+                                                    sort(v) => { root.sort-changed(v); }
+                                                    open(tool) => { root.open-utility(tool); }
+                                                    toggled(tool, v) => { root.utility-toggled(tool, v); }
                                                 }
                                             }
                                         }
 
-                                        SectionTitle { text: I18n.gen-sec-startup; top-gap: 20px; }
+                                        // ==================== PAGE 1: GENERAL ====================
+                                        if root.active-page == 1: PageContainer {
+                                            ToolHeader {
+                                                illustration: Theme.dark
+                                                    ? @image-url("../assets/modules/pt_dark.png")
+                                                    : @image-url("../assets/modules/pt_light.png");
+                                                description: I18n.gen-hero-desc;
+                                            }
 
-                                        Rectangle {
-                                            background: Theme.bg-card;
-                                            border-radius: 6px;
-                                            border-width: 1px;
-                                            border-color: Theme.border-card;
+                                            SectionTitle { text: I18n.gen-sec-startup; top-gap: 8px; }
 
-                                            HorizontalLayout {
-                                                padding-left: 18px;
-                                                padding-right: 18px;
-                                                padding-top: 15px;
-                                                padding-bottom: 15px;
-                                                spacing: 16px;
-
-                                                HorizontalLayout {
-                                                    spacing: 18px;
-                                                    IconStartup { y: (parent.height - self.height) / 2; }
-                                                    SettingLabel {
-                                                        title: I18n.gen-startup-title;
-                                                        description: I18n.gen-startup-desc;
-                                                    }
-                                                }
+                                            SettingsCard {
+                                                glyph: Glyphs.startup;
+                                                title: I18n.gen-startup-title;
+                                                description: I18n.gen-startup-desc;
 
                                                 FluentToggle {
                                                     y: (parent.height - self.height) / 2;
@@ -1131,32 +1142,11 @@ export component MainWindow inherits Window {
                                                     toggled => { root.general-changed(); }
                                                 }
                                             }
-                                        }
 
-                                        Rectangle {
-                                            background: Theme.bg-card;
-                                            border-radius: 6px;
-                                            border-width: 1px;
-                                            border-color: Theme.border-card;
-
-                                            HorizontalLayout {
-                                                padding-left: 18px;
-                                                padding-right: 18px;
-                                                padding-top: 15px;
-                                                padding-bottom: 15px;
-                                                spacing: 16px;
-
-                                                HorizontalLayout {
-                                                    spacing: 18px;
-                                                    IconSettings {
-                                                        icon-size: 20px;
-                                                        y: (parent.height - self.height) / 2;
-                                                    }
-                                                    SettingLabel {
-                                                        title: I18n.gen-min-title;
-                                                        description: I18n.gen-min-desc;
-                                                    }
-                                                }
+                                            SettingsCard {
+                                                glyph: Glyphs.minimize-tray;
+                                                title: I18n.gen-min-title;
+                                                description: I18n.gen-min-desc;
 
                                                 FluentToggle {
                                                     y: (parent.height - self.height) / 2;
@@ -1165,31 +1155,13 @@ export component MainWindow inherits Window {
                                                     toggled => { root.general-changed(); }
                                                 }
                                             }
-                                        }
 
-                                        SectionTitle { text: I18n.gen-sec-appearance; top-gap: 20px; }
+                                            SectionTitle { text: I18n.gen-sec-appearance; }
 
-                                        Rectangle {
-                                            background: Theme.bg-card;
-                                            border-radius: 6px;
-                                            border-width: 1px;
-                                            border-color: Theme.border-card;
-
-                                            HorizontalLayout {
-                                                padding-left: 18px;
-                                                padding-right: 18px;
-                                                padding-top: 15px;
-                                                padding-bottom: 15px;
-                                                spacing: 16px;
-
-                                                HorizontalLayout {
-                                                    spacing: 18px;
-                                                    IconLanguage { y: (parent.height - self.height) / 2; }
-                                                    SettingLabel {
-                                                        title: I18n.gen-lang-title;
-                                                        description: I18n.gen-lang-desc;
-                                                    }
-                                                }
+                                            SettingsCard {
+                                                glyph: Glyphs.language;
+                                                title: I18n.gen-lang-title;
+                                                description: I18n.gen-lang-desc;
 
                                                 FluentComboBox {
                                                     y: (parent.height - self.height) / 2;
@@ -1201,33 +1173,15 @@ export component MainWindow inherits Window {
                                                     }
                                                 }
                                             }
-                                        }
 
-                                        Rectangle {
-                                            background: Theme.bg-card;
-                                            border-radius: 6px;
-                                            border-width: 1px;
-                                            border-color: Theme.border-card;
-
-                                            HorizontalLayout {
-                                                padding-left: 18px;
-                                                padding-right: 18px;
-                                                padding-top: 15px;
-                                                padding-bottom: 15px;
-                                                spacing: 16px;
-
-                                                HorizontalLayout {
-                                                    spacing: 18px;
-                                                    IconPalette { y: (parent.height - self.height) / 2; }
-                                                    SettingLabel {
-                                                        title: I18n.gen-theme-title;
-                                                        description: I18n.gen-theme-desc;
-                                                    }
-                                                }
+                                            SettingsCard {
+                                                glyph: Glyphs.color;
+                                                title: I18n.gen-theme-title;
+                                                description: I18n.gen-theme-desc;
 
                                                 FluentComboBox {
                                                     y: (parent.height - self.height) / 2;
-                                                    options: [I18n.opt-win-default, I18n.opt-theme-light, I18n.opt-theme-dark];
+                                                    options: I18n.theme-options;
                                                     current-index: root.theme-mode;
                                                     selected(idx) => {
                                                         root.theme-mode = idx;
@@ -1236,383 +1190,141 @@ export component MainWindow inherits Window {
                                                 }
                                             }
                                         }
-                                    }
 
-                                    // ==================== PAGE 2: 窗口置顶器 ====================
-                                    if root.active-page == 2: VerticalLayout {
-                                        spacing: 8px;
+                                        // ==================== PAGE 2: WINDOW PINNER ====================
+                                        if root.active-page == 2: PageContainer {
+                                            ToolHeader {
+                                                illustration: @image-url("../assets/modules/always_on_top.png");
+                                                description: I18n.aot-hero-desc;
+                                            }
 
-                                        ToolHeader {
-                                            illustration: @image-url("../assets/modules/always_on_top.png");
-                                            description: I18n.aot-hero-desc;
-                                        }
+                                            EnableModuleCard {
+                                                icon: @image-url("../assets/icons/always_on_top.png");
+                                                label: I18n.mod-aot;
+                                                checked <=> root.aot-enabled;
+                                                toggled => { root.aot-changed(); }
+                                            }
 
-                                        Rectangle {
-                                            background: Theme.bg-card;
-                                            border-radius: 6px;
-                                            border-width: 1px;
-                                            border-color: Theme.border-card;
+                                            DisabledSection {
+                                                enabled: root.aot-enabled;
 
-                                            HorizontalLayout {
-                                                padding-left: 18px;
-                                                padding-right: 18px;
-                                                padding-top: 15px;
-                                                padding-bottom: 15px;
-                                                alignment: space-between;
+                                                SectionTitle { text: I18n.sec-activation; }
 
-                                                HorizontalLayout {
-                                                    spacing: 18px;
-                                                    Image {
-                                                        source: @image-url("../assets/icons/always_on_top.png");
-                                                        width: 22px;
-                                                        height: 22px;
-                                                        y: (parent.height - self.height) / 2;
-                                                        image-fit: contain;
-                                                    }
-                                                    Text {
-                                                        text: I18n.mod-aot;
-                                                        color: Theme.text-primary;
-                                                        font-size: Theme.body;
-                                                        font-weight: 400;
-                                                        vertical-alignment: center;
-                                                    }
+                                                ShortcutSettingCard {
+                                                    description: I18n.aot-hk-desc;
+                                                    keys: root.aot-keys;
+                                                    module-enabled: root.aot-enabled;
+                                                    clicked => { root.open-hotkey-dialog(0); }
                                                 }
 
-                                                FluentToggle {
-                                                    y: (parent.height - self.height) / 2;
-                                                    checked <=> root.aot-enabled;
-                                                    show-label: true;
+                                                SectionTitle { text: I18n.gen-sec-appearance; }
+
+                                                SettingsExpander {
+                                                    glyph: Glyphs.border-frame;
+                                                    title: I18n.aot-border-title;
+                                                    expanded <=> root.aot-border-expanded;
+                                                    show-toggle: true;
+                                                    toggle-checked <=> root.aot-show-border;
                                                     toggled => { root.aot-changed(); }
-                                                }
-                                            }
-                                        }
 
-                                        // Sub-settings grey out & disable when Always on Top is turned off
-                                        Rectangle {
-                                            height: aot-sub-vl.preferred-height;
-                                            opacity: root.aot-enabled ? 1.0 : 0.44;
-                                            animate opacity { duration: 140ms; }
+                                                    DisabledSection {
+                                                        enabled: root.aot-show-border;
+                                                        spacing: 0px;
 
-                                            aot-sub-vl := VerticalLayout {
-                                                x: 0px;
-                                                y: 0px;
-                                                width: parent.width;
-                                                height: self.preferred-height;
-                                                spacing: 8px;
+                                                        ExpanderSubRow {
+                                                            label: I18n.aot-color-mode;
+                                                            narrow: root.width < 600px;
 
-                                        SectionTitle { text: I18n.sec-activation; top-gap: 18px; }
-
-                                        Rectangle {
-                                            min-height: 68px;
-                                            background: aot-hk-row-ta.has-hover ? Theme.bg-card-hover : Theme.bg-card;
-                                            border-radius: 6px;
-                                            border-width: 1px;
-                                            border-color: Theme.border-card;
-
-                                            aot-hk-row-ta := TouchArea {
-                                                mouse-cursor: pointer;
-                                                clicked => { root.open-hotkey-dialog(0); }
-                                            }
-
-                                            HorizontalLayout {
-                                                padding-left: 18px;
-                                                padding-right: 14px;
-                                                spacing: 16px;
-                                                padding-top: 12px;
-                                                padding-bottom: 12px;
-
-                                                HorizontalLayout {
-                                                    spacing: 18px;
-                                                    IconKeyboard { y: (parent.height - self.height) / 2; }
-                                                    SettingLabel {
-                                                        title: I18n.hk-title;
-                                                        description: I18n.aot-hk-desc;
-                                                    }
-                                                }
-
-                                                HorizontalLayout {
-                                                    spacing: 8px;
-                                                    alignment: end;
-                                                    Rectangle {
-                                                        height: 28px;
-                                                        y: (parent.height - self.height) / 2;
-                                                        KeycapRow {
-                                                            keys: root.aot-keys;
-                                                            accent-style: true;
-                                                            enabled: root.aot-enabled;
-                                                        }
-                                                    }
-                                                    Rectangle {
-                                                        width: 32px;
-                                                        height: 32px;
-                                                        y: (parent.height - self.height) / 2;
-                                                        border-radius: 4px;
-                                                        background: aot-pen-ta.has-hover ? Theme.bg-nav-hover : transparent;
-                                                        IconEditPen {
-                                                            x: (parent.width - self.width) / 2;
-                                                            y: (parent.height - self.height) / 2;
-                                                        }
-                                                        aot-pen-ta := TouchArea {
-                                                            mouse-cursor: pointer;
-                                                            clicked => { root.open-hotkey-dialog(0); }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        SectionTitle { text: I18n.gen-sec-appearance; top-gap: 18px; }
-
-                                        Rectangle {
-                                            background: Theme.bg-card;
-                                            border-radius: 6px;
-                                            border-width: 1px;
-                                            border-color: Theme.border-card;
-
-                                            VerticalLayout {
-                                                Rectangle {
-                                                    height: 58px;
-                                                    TouchArea {
-                                                        mouse-cursor: pointer;
-                                                        clicked => { root.aot-border-expanded = !root.aot-border-expanded; }
-                                                    }
-                                                    HorizontalLayout {
-                                                        padding-left: 18px;
-                                                        padding-right: 18px;
-                                                        alignment: space-between;
-
-                                                        HorizontalLayout {
-                                                            spacing: 18px;
-                                                            IconBorderFrame { y: (parent.height - self.height) / 2; }
-                                                            Text {
-                                                                text: I18n.aot-border-title;
-                                                                wrap: word-wrap;
-                                                                color: Theme.text-primary;
-                                                                font-size: Theme.body;
-                                                                font-weight: 400;
-                                                                vertical-alignment: center;
+                                                            FluentComboBox {
+                                                                width: root.width < 600px ? 184px : 240px;
+                                                                options: [I18n.opt-win-default, I18n.aot-color-custom];
+                                                                current-index: root.aot-use-system-accent ? 0 : 1;
+                                                                selected(idx) => {
+                                                                    root.aot-use-system-accent = (idx == 0);
+                                                                    root.aot-changed();
+                                                                }
                                                             }
                                                         }
 
-                                                        HorizontalLayout {
-                                                            spacing: 14px;
-                                                            alignment: end;
-                                                            FluentToggle {
-                                                                y: (parent.height - self.height) / 2;
-                                                                checked <=> root.aot-show-border;
-                                                                show-label: true;
-                                                                toggled => { root.aot-changed(); }
-                                                            }
-                                                            IconChevronDown {
-                                                                y: (parent.height - self.height) / 2;
-                                                                expanded: root.aot-border-expanded;
+                                                        if !root.aot-use-system-accent: ExpanderSubRow {
+                                                            label: I18n.aot-border-color;
+                                                            narrow: root.width < 600px;
+
+                                                            ColorSwatchButton {
+                                                                swatch-color: root.aot-border-color;
+                                                                enabled: root.aot-show-border;
+                                                                label: I18n.aot-border-color;
+                                                                clicked(x, y) => { root.open-color-picker-flyout(0, x, y); }
                                                             }
                                                         }
-                                                    }
-                                                }
 
-                                                if root.aot-border-expanded: Rectangle {
-                                                    height: aot-bd-vl.preferred-height;
-                                                    opacity: root.aot-show-border ? 1.0 : 0.44;
-                                                    animate opacity { duration: 140ms; }
+                                                        ExpanderSubRow {
+                                                            label: I18n.aot-opacity;
+                                                            narrow: root.width < 600px;
 
-                                                    aot-bd-vl := VerticalLayout {
-                                                        x: 0px;
-                                                        y: 0px;
-                                                        width: parent.width;
-                                                        height: self.preferred-height;
-                                                        Rectangle { height: 1px; background: Theme.border-subtle; }
-                                                    HorizontalLayout {
-                                                        padding-left: 56px;
-                                                        padding-right: root.width < 600px ? 18px : 44px;
-                                                        padding-top: 10px;
-                                                        padding-bottom: 10px;
-                                                        alignment: space-between;
-
-                                                        Text { text: I18n.aot-color-mode; color: Theme.text-primary; font-size: Theme.body; font-weight: 400; vertical-alignment: center; }
-
-                                                        FluentComboBox {
-                                                            width: root.width < 600px ? 184px : 240px;
-                                                            options: [I18n.opt-win-default, I18n.aot-color-custom];
-                                                            current-index: root.aot-use-system-accent ? 0 : 1;
-                                                            selected(idx) => {
-                                                                root.aot-use-system-accent = (idx == 0);
-                                                                root.aot-changed();
+                                                            FluentSlider {
+                                                                width: root.width < 600px ? 184px : 240px;
+                                                                minimum: 10;
+                                                                maximum: 100;
+                                                                value <=> root.aot-border-opacity;
+                                                                changed => { root.aot-changed(); }
                                                             }
                                                         }
-                                                    }
 
-                                                    if !root.aot-use-system-accent: VerticalLayout {
+                                                        ExpanderSubRow {
+                                                            label: I18n.aot-thickness;
+                                                            narrow: root.width < 600px;
+
+                                                            FluentSlider {
+                                                                width: root.width < 600px ? 184px : 240px;
+                                                                minimum: 1;
+                                                                maximum: 16;
+                                                                value <=> root.aot-border-thickness;
+                                                                changed => { root.aot-changed(); }
+                                                            }
+                                                        }
+
                                                         Rectangle { height: 1px; background: Theme.border-subtle; }
                                                         HorizontalLayout {
-                                                            padding-left: 56px;
-                                                            padding-right: root.width < 600px ? 18px : 44px;
+                                                            padding-left: 52px;
+                                                            padding-right: root.width < 600px ? 16px : 44px;
                                                             padding-top: 10px;
                                                             padding-bottom: 10px;
-                                                            alignment: space-between;
+                                                            alignment: start;
 
-                                                            Text { text: I18n.aot-border-color; color: Theme.text-primary; font-size: Theme.body; font-weight: 400; vertical-alignment: center; }
-
-                                                            Rectangle {
-                                                                width: 82px;
-                                                                height: 32px;
-                                                                background: swatch.has-hover ? Theme.bg-card-hover : Theme.bg-input;
-                                                                border-radius: 4px;
-                                                                border-color: Theme.border-card;
-                                                                border-width: 1px;
-                                                                Rectangle {
-                                                                    x: 5px; y: 5px; width: 46px; height: 22px;
-                                                                    border-radius: 4px;
-                                                                    background: root.aot-border-color;
-                                                                    border-color: Theme.border-subtle;
-                                                                    border-width: 1px;
-                                                                }
-                                                                IconChevronDown { x: 58px; y: 9px; }
-                                                                swatch := TouchArea {
-                                                                    enabled: root.aot-show-border;
-                                                                    accessible-role: button;
-                                                                    accessible-label: I18n.aot-border-color;
-                                                                    clicked => { root.open-border-picker(self.absolute-position.x, self.absolute-position.y + self.height / 2, false); }
-                                                                }
+                                                            FluentCheckBox {
+                                                                checked <=> root.aot-round-corners;
+                                                                label: I18n.aot-round-corners;
+                                                                toggled => { root.aot-changed(); }
                                                             }
                                                         }
                                                     }
-
-                                                    Rectangle { height: 1px; background: Theme.border-subtle; }
-                                                    HorizontalLayout {
-                                                        padding-left: 56px;
-                                                        padding-right: root.width < 600px ? 18px : 44px;
-                                                        padding-top: 10px;
-                                                        padding-bottom: 10px;
-                                                        alignment: space-between;
-
-                                                        Text { text: I18n.aot-opacity; color: Theme.text-primary; font-size: Theme.body; font-weight: 400; vertical-alignment: center; }
-
-                                                        FluentSlider {
-                                                            width: root.width < 600px ? 184px : 240px;
-                                                            minimum: 10;
-                                                            maximum: 100;
-                                                            value <=> root.aot-border-opacity;
-                                                            changed => { root.aot-changed(); }
-                                                        }
-                                                    }
-
-                                                    Rectangle { height: 1px; background: Theme.border-subtle; }
-                                                    HorizontalLayout {
-                                                        padding-left: 56px;
-                                                        padding-right: root.width < 600px ? 18px : 44px;
-                                                        padding-top: 10px;
-                                                        padding-bottom: 10px;
-                                                        alignment: space-between;
-
-                                                        Text { text: I18n.aot-thickness; color: Theme.text-primary; font-size: Theme.body; font-weight: 400; vertical-alignment: center; }
-
-                                                        FluentSlider {
-                                                            width: root.width < 600px ? 184px : 240px;
-                                                            minimum: 1;
-                                                            maximum: 16;
-                                                            value <=> root.aot-border-thickness;
-                                                            changed => { root.aot-changed(); }
-                                                        }
-                                                    }
-
-                                                    Rectangle { height: 1px; background: Theme.border-subtle; }
-                                                    HorizontalLayout {
-                                                        padding-left: 56px;
-                                                        padding-right: root.width < 600px ? 18px : 44px;
-                                                        padding-top: 10px;
-                                                        padding-bottom: 10px;
-                                                        alignment: start;
-
-                                                        FluentCheckBox {
-                                                            checked <=> root.aot-round-corners;
-                                                            label: I18n.aot-round-corners;
-                                                            toggled => { root.aot-changed(); }
-                                                        }
-                                                    }
-                                                    }
-
-                                                    if !root.aot-show-border: TouchArea {
-                                                        x: 0px;
-                                                        y: 0px;
-                                                        width: parent.width;
-                                                        height: parent.height;
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        Rectangle {
-                                            background: Theme.bg-card;
-                                            border-radius: 6px;
-                                            border-width: 1px;
-                                            border-color: Theme.border-card;
-
-                                            HorizontalLayout {
-                                                padding-left: 18px;
-                                                padding-right: 18px;
-                                                padding-top: 15px;
-                                                padding-bottom: 15px;
-                                                alignment: space-between;
-
-                                                HorizontalLayout {
-                                                    spacing: 18px;
-                                                    IconVolume { y: (parent.height - self.height) / 2; }
-                                                    Text { text: I18n.aot-sound-title; color: Theme.text-primary; font-size: Theme.body; font-weight: 400; vertical-alignment: center; }
                                                 }
 
-                                                FluentToggle {
-                                                    y: (parent.height - self.height) / 2;
-                                                    checked <=> root.aot-play-sound;
-                                                    show-label: true;
-                                                    toggled => { root.aot-changed(); }
-                                                }
-                                            }
-                                        }
+                                                SettingsCard {
+                                                    glyph: Glyphs.volume;
+                                                    title: I18n.aot-sound-title;
 
-                                        SectionTitle { text: I18n.aot-excluded-title; top-gap: 18px; }
-
-                                        Rectangle {
-                                            background: Theme.bg-card;
-                                            border-radius: 6px;
-                                            border-width: 1px;
-                                            border-color: Theme.border-card;
-
-                                            VerticalLayout {
-                                                Rectangle {
-                                                    min-height: 62px;
-                                                    TouchArea {
-                                                        mouse-cursor: pointer;
-                                                        clicked => { root.aot-excluded-expanded = !root.aot-excluded-expanded; }
-                                                    }
-                                                    HorizontalLayout {
-                                                        padding-left: 18px;
-                                                        padding-right: 18px;
-                                                        spacing: 16px;
-                                                        padding-top: 12px;
-                                                        padding-bottom: 12px;
-
-                                                        HorizontalLayout {
-                                                            spacing: 18px;
-                                                            IconBanCircle { y: (parent.height - self.height) / 2; }
-                                                            SettingLabel {
-                                                                title: I18n.aot-excluded-title;
-                                                                description: I18n.aot-excluded-desc;
-                                                            }
-                                                        }
-
-                                                        IconChevronDown {
-                                                            y: (parent.height - self.height) / 2;
-                                                            expanded: root.aot-excluded-expanded;
-                                                        }
+                                                    FluentToggle {
+                                                        y: (parent.height - self.height) / 2;
+                                                        checked <=> root.aot-play-sound;
+                                                        show-label: true;
+                                                        toggled => { root.aot-changed(); }
                                                     }
                                                 }
 
-                                                if root.aot-excluded-expanded: VerticalLayout {
+                                                SectionTitle { text: I18n.aot-excluded-title; }
+
+                                                SettingsExpander {
+                                                    glyph: Glyphs.blocked;
+                                                    title: I18n.aot-excluded-title;
+                                                    description: I18n.aot-excluded-desc;
+                                                    expanded <=> root.aot-excluded-expanded;
+
                                                     Rectangle { height: 1px; background: Theme.border-subtle; }
                                                     VerticalLayout {
                                                         padding: 14px;
-                                                        padding-left: 56px;
+                                                        padding-left: 52px;
                                                         spacing: 8px;
                                                         TextEdit {
                                                             height: 92px;
@@ -1624,277 +1336,220 @@ export component MainWindow inherits Window {
                                                 }
                                             }
                                         }
+
+                                        // ==================== PAGE 3: COLOR PICKER ====================
+                                        if root.active-page == 3: PageContainer {
+                                            ToolHeader {
+                                                illustration: @image-url("../assets/modules/color_picker.png");
+                                                description: I18n.cp-hero-desc;
                                             }
 
-                                            if !root.aot-enabled: TouchArea {
-                                                x: 0px;
-                                                y: 0px;
-                                                width: parent.width;
-                                                height: parent.height;
+                                            EnableModuleCard {
+                                                icon: @image-url("../assets/icons/color_picker.png");
+                                                label: I18n.cp-enable-label;
+                                                checked <=> root.cp-enabled;
+                                                toggled => { root.cp-changed(); }
                                             }
-                                        }
-                                    }
 
-                                    // ==================== PAGE 3: 颜色选取器 (STREAMLINED) ====================
-                                    if root.active-page == 4: RulerSettings {
-                                        enabled <=> root.ruler-enabled;
-                                        keys: root.ruler-keys;
-                                        mode <=> root.ruler-mode;
-                                        channel <=> root.ruler-channel;
-                                        units <=> root.ruler-units;
-                                        feet <=> root.ruler-feet;
-                                        line-color: root.ruler-color;
-                                        save => { root.ruler-changed(); }
-                                        shortcut => { root.open-hotkey-dialog(2); }
-                                        pick(x,y) => { root.open-border-picker(x,y,true); }
-                                    }
-                                    if root.active-page == 3: VerticalLayout {
-                                        spacing: 8px;
+                                            DisabledSection {
+                                                enabled: root.cp-enabled;
 
-                                        ToolHeader {
-                                            illustration: @image-url("../assets/modules/color_picker.png");
-                                            description: I18n.cp-hero-desc;
-                                        }
+                                                SectionTitle { text: I18n.home-shortcuts; }
 
-                                        Rectangle {
-                                            background: Theme.bg-card;
-                                            border-radius: 6px;
-                                            border-width: 1px;
-                                            border-color: Theme.border-card;
-
-                                            HorizontalLayout {
-                                                padding-left: 18px;
-                                                padding-right: 18px;
-                                                padding-top: 15px;
-                                                padding-bottom: 15px;
-                                                alignment: space-between;
-
-                                                HorizontalLayout {
-                                                    spacing: 18px;
-                                                    Image {
-                                                        source: @image-url("../assets/icons/color_picker.png");
-                                                        width: 22px;
-                                                        height: 22px;
-                                                        y: (parent.height - self.height) / 2;
-                                                        image-fit: contain;
-                                                    }
-                                                    Text { text: I18n.cp-enable-label; color: Theme.text-primary; font-size: Theme.body; font-weight: 400; vertical-alignment: center; }
+                                                ShortcutSettingCard {
+                                                    description: I18n.cp-hk-desc;
+                                                    keys: root.cp-keys;
+                                                    module-enabled: root.cp-enabled;
+                                                    clicked => { root.open-hotkey-dialog(1); }
                                                 }
 
-                                                FluentToggle {
-                                                    y: (parent.height - self.height) / 2;
-                                                    checked <=> root.cp-enabled;
-                                                    show-label: true;
-                                                    toggled => { root.cp-changed(); }
-                                                }
-                                            }
-                                        }
+                                                SettingsCard {
+                                                    glyph: Glyphs.activation;
+                                                    title: I18n.cp-behavior-title;
+                                                    description: I18n.cp-behavior-desc;
 
-                                        // Sub-settings grey out & disable when Color Picker is turned off (matching Screenshot 4)
-                                        Rectangle {
-                                            height: cp-sub-vl.preferred-height;
-                                            opacity: root.cp-enabled ? 1.0 : 0.44;
-                                            animate opacity { duration: 140ms; }
-
-                                            cp-sub-vl := VerticalLayout {
-                                                x: 0px;
-                                                y: 0px;
-                                                width: parent.width;
-                                                height: self.preferred-height;
-                                                spacing: 8px;
-
-                                        SectionTitle { text: I18n.home-shortcuts; top-gap: 18px; }
-
-                                        Rectangle {
-                                            min-height: 68px;
-                                            background: cp-hk-row-ta.has-hover ? Theme.bg-card-hover : Theme.bg-card;
-                                            border-radius: 6px;
-                                            border-width: 1px;
-                                            border-color: Theme.border-card;
-
-                                            cp-hk-row-ta := TouchArea {
-                                                mouse-cursor: pointer;
-                                                clicked => { root.open-hotkey-dialog(1); }
-                                            }
-
-                                            HorizontalLayout {
-                                                padding-left: 18px;
-                                                padding-right: 14px;
-                                                spacing: 16px;
-                                                padding-top: 12px;
-                                                padding-bottom: 12px;
-
-                                                HorizontalLayout {
-                                                    spacing: 18px;
-                                                    IconKeyboard { y: (parent.height - self.height) / 2; }
-                                                    SettingLabel {
-                                                        title: I18n.hk-title;
-                                                        description: I18n.cp-hk-desc;
-                                                    }
-                                                }
-
-                                                HorizontalLayout {
-                                                    spacing: 8px;
-                                                    alignment: end;
-                                                    Rectangle {
-                                                        height: 28px;
+                                                    FluentComboBox {
                                                         y: (parent.height - self.height) / 2;
-                                                        KeycapRow {
-                                                            keys: root.cp-keys;
-                                                            accent-style: true;
-                                                            enabled: root.cp-enabled;
-                                                        }
-                                                    }
-                                                    Rectangle {
-                                                        width: 32px;
-                                                        height: 32px;
-                                                        y: (parent.height - self.height) / 2;
-                                                        border-radius: 4px;
-                                                        background: cp-pen-ta.has-hover ? Theme.bg-nav-hover : transparent;
-                                                        IconEditPen {
-                                                            x: (parent.width - self.width) / 2;
-                                                            y: (parent.height - self.height) / 2;
-                                                        }
-                                                        cp-pen-ta := TouchArea {
-                                                            mouse-cursor: pointer;
-                                                            clicked => { root.open-hotkey-dialog(1); }
+                                                        width: I18n.en ? 244px : 196px;
+                                                        options: [I18n.cp-opt-pick-open, I18n.cp-opt-open-only, I18n.cp-opt-pick-only];
+                                                        current-index: root.cp-activation-behavior;
+                                                        selected(idx) => {
+                                                            root.cp-activation-behavior = idx;
+                                                            root.cp-changed();
                                                         }
                                                     }
                                                 }
-                                            }
-                                        }
 
-                                        Rectangle {
-                                            background: Theme.bg-card;
-                                            border-radius: 6px;
-                                            border-width: 1px;
-                                            border-color: Theme.border-card;
+                                                SettingsCard {
+                                                    glyph: Glyphs.clipboard-format;
+                                                    title: I18n.cp-default-fmt-title;
+                                                    description: I18n.cp-default-fmt-desc;
 
-                                            HorizontalLayout {
-                                                padding-left: 18px;
-                                                padding-right: 18px;
-                                                padding-top: 15px;
-                                                padding-bottom: 15px;
-                                                spacing: 16px;
-
-                                                HorizontalLayout {
-                                                    spacing: 18px;
-                                                    IconSettings {
-                                                        icon-size: 20px;
+                                                    FluentComboBox {
                                                         y: (parent.height - self.height) / 2;
-                                                    }
-                                                    SettingLabel {
-                                                        title: I18n.cp-behavior-title;
-                                                        description: I18n.cp-behavior-desc;
-                                                    }
-                                                }
-
-                                                FluentComboBox {
-                                                    y: (parent.height - self.height) / 2;
-                                                    width: I18n.en ? 244px : 196px;
-                                                    options: [I18n.cp-opt-pick-open, I18n.cp-opt-open-only, I18n.cp-opt-pick-only];
-                                                    current-index: root.cp-activation-behavior;
-                                                    selected(idx) => {
-                                                        root.cp-activation-behavior = idx;
-                                                        root.cp-changed();
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        Rectangle {
-                                            background: Theme.bg-card;
-                                            border-radius: 6px;
-                                            border-width: 1px;
-                                            border-color: Theme.border-card;
-
-                                            HorizontalLayout {
-                                                padding-left: 18px;
-                                                padding-right: 18px;
-                                                padding-top: 15px;
-                                                padding-bottom: 15px;
-                                                spacing: 16px;
-
-                                                HorizontalLayout {
-                                                    spacing: 18px;
-                                                    IconPalette { y: (parent.height - self.height) / 2; }
-                                                    SettingLabel {
-                                                        title: I18n.cp-default-fmt-title;
-                                                        description: I18n.cp-default-fmt-desc;
+                                                        options: ["HEX", "RGB", "HSL", "HSV", "CMYK"];
+                                                        current-index: root.cp-default-format-idx;
+                                                        selected(idx) => {
+                                                            root.cp-default-format-idx = idx;
+                                                            root.cp-set-default-format-idx(idx);
+                                                        }
                                                     }
                                                 }
 
-                                                FluentComboBox {
-                                                    y: (parent.height - self.height) / 2;
-                                                    options: ["HEX", "RGB", "HSL", "HSV", "CMYK"];
-                                                    current-index: root.cp-default-format-idx;
-                                                    selected(idx) => {
-                                                        root.cp-default-format-idx = idx;
-                                                        root.cp-set-default-format-idx(idx);
-                                                    }
-                                                }
-                                            }
-                                        }
+                                                SectionTitle { text: I18n.cp-formats-title; }
 
-                                        SectionTitle { text: I18n.cp-formats-title; top-gap: 18px; }
+                                                Rectangle {
+                                                    background: Theme.bg-card;
+                                                    border-radius: Theme.radius-card;
+                                                    border-width: 1px;
+                                                    border-color: Theme.border-card;
 
-                                        Rectangle {
-                                            background: Theme.bg-card;
-                                            border-radius: 6px;
-                                            border-width: 1px;
-                                            border-color: Theme.border-card;
-
-                                            VerticalLayout {
-                                                for fmt[idx] in root.cp-formats: Rectangle {
-                                                    height: 48px;
-                                                    HorizontalLayout {
-                                                        padding-left: 18px;
-                                                        padding-right: 18px;
-                                                        alignment: space-between;
-                                                        HorizontalLayout {
-                                                            spacing: 16px;
-                                                            Text {
-                                                                text: fmt.label;
-                                                                width: 58px;
-                                                                color: Theme.text-primary;
-                                                                font-size: Theme.body;
-                                                                font-weight: 400;
-                                                                vertical-alignment: center;
+                                                    VerticalLayout {
+                                                        for fmt[idx] in root.cp-formats: Rectangle {
+                                                            height: 48px;
+                                                            HorizontalLayout {
+                                                                padding-left: 16px;
+                                                                padding-right: 16px;
+                                                                alignment: space-between;
+                                                                HorizontalLayout {
+                                                                    spacing: 16px;
+                                                                    Text {
+                                                                        text: fmt.label;
+                                                                        width: 58px;
+                                                                        color: Theme.text-primary;
+                                                                        font-size: Theme.body;
+                                                                        font-weight: Theme.body-weight;
+                                                                        vertical-alignment: center;
+                                                                    }
+                                                                    Text {
+                                                                        text: fmt.value;
+                                                                        color: Theme.text-secondary;
+                                                                        font-size: Theme.body;
+                                                                        font-weight: Theme.body-weight;
+                                                                        vertical-alignment: center;
+                                                                    }
+                                                                }
+                                                                FluentToggle {
+                                                                    y: (parent.height - self.height) / 2;
+                                                                    checked: fmt.enabled;
+                                                                    toggled(v) => { root.cp-toggle-format(fmt.id, v); }
+                                                                }
                                                             }
-                                                            Text {
-                                                                text: fmt.value;
-                                                                color: Theme.text-secondary;
-                                                                font-size: Theme.body;
-                                                                font-weight: 400;
-                                                                vertical-alignment: center;
+                                                            if idx < root.cp-formats.length - 1: Rectangle {
+                                                                x: 16px;
+                                                                y: parent.height - 1px;
+                                                                width: parent.width - 32px;
+                                                                height: 1px;
+                                                                background: Theme.border-subtle;
                                                             }
                                                         }
-                                                        FluentToggle {
-                                                            y: (parent.height - self.height) / 2;
-                                                            checked: fmt.enabled;
-                                                            toggled(v) => { root.cp-toggle-format(fmt.id, v); }
-                                                        }
-                                                    }
-                                                    if idx < root.cp-formats.length - 1: Rectangle {
-                                                        x: 18px;
-                                                        y: parent.height - 1px;
-                                                        width: parent.width - 36px;
-                                                        height: 1px;
-                                                        background: Theme.border-subtle;
                                                     }
                                                 }
                                             }
                                         }
-                                            }
 
-                                            if !root.cp-enabled: TouchArea {
-                                                x: 0px;
-                                                y: 0px;
-                                                width: parent.width;
-                                                height: parent.height;
+                                        // ==================== PAGE 4: SCREEN RULER ====================
+                                        if root.active-page == 4: PageContainer {
+                                            RulerSettings {
+                                                enabled <=> root.ruler-enabled;
+                                                keys: root.ruler-keys;
+                                                mode <=> root.ruler-mode;
+                                                channel <=> root.ruler-channel;
+                                                units <=> root.ruler-units;
+                                                feet <=> root.ruler-feet;
+                                                line-color: root.ruler-color;
+                                                save => { root.ruler-changed(); }
+                                                shortcut => { root.open-hotkey-dialog(2); }
+                                                pick(x, y) => { root.open-color-picker-flyout(1, x, y); }
                                             }
                                         }
-                                    }
+
+                                        // ==================== PAGE 5: SHORTCUT GUIDE ====================
+                                        if root.active-page == 5: PageContainer {
+                                            ShortcutGuideSettings {
+                                                enabled <=> root.sg-enabled;
+                                                keys: root.sg-keys;
+                                                hold-win-action <=> root.sg-hold-win-action;
+                                                hold-duration-ms <=> root.sg-hold-duration-ms;
+                                                position-idx <=> root.sg-position-idx;
+                                                excluded-text <=> root.sg-excluded-text;
+                                                narrow: root.width < 600px;
+                                                shortcut => { root.sg-edit-hotkey(); }
+                                                save => { root.sg-changed(); }
+                                            }
+                                        }
+
+                                        // Page 6: Awake
+                                        if root.active-page == 6: PageContainer {
+                                            AwakeSettings {
+                                                enabled <=> root.awake-enabled;
+                                                mode <=> root.awake-mode;
+                                                keep-screen-on <=> root.awake-keep-screen-on;
+                                                hours <=> root.awake-hours;
+                                                minutes <=> root.awake-minutes;
+                                                save => { root.awake-changed(); }
+                                            }
+                                        }
+
+                                        // Page 7: Crop And Lock
+                                        if root.active-page == 7: PageContainer {
+                                            CropAndLockSettings {
+                                                enabled <=> root.crop-enabled;
+                                                keys: root.crop-keys;
+                                                shortcut => { root.open-hotkey-dialog(4); }
+                                                save => { root.crop-changed(); }
+                                            }
+                                        }
+
+                                        // Page 8: Mouse Utilities
+                                        if root.active-page == 8: PageContainer {
+                                            mouse-tools := MouseUtilitiesSettings {
+                                                fmm-enabled <=> root.fmm-enabled;
+                                                fmm-activation <=> root.fmm-activation;
+                                                fmm-radius <=> root.fmm-radius;
+                                                fmm-opacity <=> root.fmm-opacity;
+                                                fmm-bg-color: root.fmm-bg-color;
+                                                fmm-spot-color: root.fmm-spot-color;
+                                                fmm-excluded-text <=> root.fmm-excluded-text;
+                                                hl-enabled <=> root.hl-enabled;
+                                                hl-keys: root.hl-keys;
+                                                hl-left-color: root.hl-left-color;
+                                                hl-right-color: root.hl-right-color;
+                                                hl-mode <=> root.hl-mode;
+                                                hl-always-color: root.hl-always-color;
+                                                hl-always-opacity <=> root.hl-always-opacity;
+                                                hl-delay <=> root.hl-delay;
+                                                ripple-size <=> root.ripple-size;
+                                                ripple-intensity <=> root.ripple-intensity;
+                                                ripple-duration <=> root.ripple-duration;
+                                                ripple-drag <=> root.ripple-drag;
+                                                ripple-pulse <=> root.ripple-pulse;
+                                                hl-radius <=> root.hl-radius;
+                                                hl-opacity <=> root.hl-opacity;
+                                                hl-fade-ms <=> root.hl-fade-ms;
+                                                ch-enabled <=> root.ch-enabled;
+                                                ch-keys: root.ch-keys;
+                                                ch-color: root.ch-color;
+                                                ch-border-color: root.ch-border-color;
+                                                ch-opacity <=> root.ch-opacity;
+                                                ch-thickness <=> root.ch-thickness;
+                                                ch-center-radius <=> root.ch-center-radius;
+                                                narrow: root.width < 600px;
+                                                save => { root.mouse-changed(); }
+                                                edit-hotkey(id) => { root.open-hotkey-dialog(id); }
+                                                pick-color(id, x, y) => { root.open-color-picker-flyout(id, x, y); }
+                                                // Section coordinates are available after the first layout pass.
+                                                Timer {
+                                                    running: root.mouse-section > 0;
+                                                    interval: 1ms;
+                                                    triggered => {
+                                                        content-scroll.content-y = -min(mouse-tools.section-offset(root.mouse-section),
+                                                            max(0px, content-scroll.content-height - content-scroll.height));
+                                                        root.mouse-section = 0;
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1904,7 +1559,7 @@ export component MainWindow inherits Window {
             }
         }
 
-        // ==================== FLOATING SEARCH SUGGESTION POPUP (CENTERED WITH SEARCH BAR) ====================
+        // ==================== FLOATING SEARCH SUGGESTION POPUP ====================
         if root.search-popup-open && root.search-query != "": Rectangle {
             x: 0px;
             y: 44px;
@@ -1919,11 +1574,14 @@ export component MainWindow inherits Window {
                 }
             }
 
-            popup-inner := FlyoutSurface {
+            FlyoutSurface {
                 x: root.search-x;
                 resting-y: 2px;
                 width: root.search-w;
                 height: popup-col.preferred-height + 2px;
+                drop-shadow-blur: 14px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: Theme.dark ? #00000066 : #00000022;
 
                 popup-col := VerticalLayout {
                     padding: 6px;
@@ -1935,6 +1593,7 @@ export component MainWindow inherits Window {
                             text: I18n.search-no-match;
                             color: Theme.text-secondary;
                             font-size: Theme.caption;
+                            font-weight: Theme.body-weight;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
@@ -1942,8 +1601,9 @@ export component MainWindow inherits Window {
 
                     for hit in root.search-results: Rectangle {
                         height: 52px;
-                        border-radius: 5px;
+                        border-radius: Theme.radius-control;
                         background: hit-ta.has-hover ? Theme.bg-nav-hover : transparent;
+                        animate background { duration: Theme.anim-fast; }
 
                         HorizontalLayout {
                             padding-left: 12px;
@@ -1951,9 +1611,11 @@ export component MainWindow inherits Window {
                             spacing: 12px;
                             alignment: start;
 
-                            IconSettings {
+                            FluentIcon {
+                                glyph: Glyphs.settings;
+                                icon-size: 16px;
+                                icon-color: Theme.text-secondary;
                                 y: (parent.height - self.height) / 2;
-                                stroke-color: Theme.text-secondary;
                             }
 
                             VerticalLayout {
@@ -1964,13 +1626,15 @@ export component MainWindow inherits Window {
                                     text: hit.title;
                                     overflow: elide;
                                     color: Theme.text-primary;
-                                    font-size: 13px;
+                                    font-size: Theme.body;
+                                    font-weight: Theme.body-weight;
                                 }
                                 Text {
                                     text: hit.subtitle;
                                     overflow: elide;
                                     color: Theme.text-secondary;
                                     font-size: Theme.caption;
+                                    font-weight: Theme.body-weight;
                                 }
                             }
                         }
@@ -1990,7 +1654,7 @@ export component MainWindow inherits Window {
             }
         }
 
-        // ==================== SHARED WIN11 MODAL HOTKEY RECORDING DIALOG ====================
+        // ==================== HOTKEY RECORDING MODAL ====================
         if root.hotkey-dialog-open: HotkeyRecorderModal {
             x: 0px;
             y: 0px;
@@ -2006,30 +1670,9 @@ export component MainWindow inherits Window {
         }
 
         // ==================== FRAMELESS EDGE RESIZE HANDLES ====================
-        if !root.is-maximized: TouchArea {
-            x: 0px; y: 6px; width: 5px; height: parent.height - 12px;
-            mouse-cursor: ew-resize;
-            pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { root.resize-window(0); } }
-        }
-        if !root.is-maximized: TouchArea {
-            x: parent.width - 5px; y: 6px; width: 5px; height: parent.height - 12px;
-            mouse-cursor: ew-resize;
-            pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { root.resize-window(1); } }
-        }
-        if !root.is-maximized: TouchArea {
-            x: 6px; y: 0px; width: parent.width - 12px; height: 4px;
-            mouse-cursor: ns-resize;
-            pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { root.resize-window(2); } }
-        }
-        if !root.is-maximized: TouchArea {
-            x: 6px; y: parent.height - 5px; width: parent.width - 12px; height: 5px;
-            mouse-cursor: ns-resize;
-            pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { root.resize-window(3); } }
-        }
-        if !root.is-maximized: TouchArea {
-            x: parent.width - 8px; y: parent.height - 8px; width: 8px; height: 8px;
-            mouse-cursor: nwse-resize;
-            pointer-event(ev) => { if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) { root.resize-window(7); } }
+        WindowResizeHandles {
+            active: !root.is-maximized;
+            resize-requested(dir) => { root.resize-window(dir); }
         }
     }
 }

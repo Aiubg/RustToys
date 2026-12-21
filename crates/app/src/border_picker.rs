@@ -1,10 +1,10 @@
-use crate::{SharedAppState, combo::show_popup, rgb_to_slint, slint_hwnd};
-use rusttoys_core::{PowerModule, RgbColor};
+use crate::{SharedAppState, apply_theme, combo::show_popup, rgb_to_slint, slint_hwnd};
+use rusttoys_core::{AppConfig, HighlightMode, PowerModule, RgbColor};
 use rusttoys_ui::{BorderPicker, I18n, MainWindow, Theme};
 use slint::winit_030::winit::event::{ElementState, WindowEvent};
 use slint::winit_030::winit::keyboard::{KeyCode, PhysicalKey};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
-use slint::{CloseRequestResponse, ComponentHandle};
+use slint::{CloseRequestResponse, Color, ComponentHandle};
 use std::{cell::RefCell, sync::Arc, time::Duration};
 
 fn hsv(h: f32, s: f32, v: f32) -> RgbColor {
@@ -69,23 +69,79 @@ fn edit(p: &BorderPicker, channel: i32, text: &str, use_hsv: bool) {
     p.invoke_pick(if s == 0.0 { p.get_hue() } else { h }, s, v);
 }
 
+fn get_color(cfg: &AppConfig, target: i32) -> RgbColor {
+    match target {
+        0 => cfg.always_on_top.border_color,
+        1 => cfg.screen_ruler.line_color,
+        2 => cfg.mouse_utilities.fmm_bg_color,
+        3 => cfg.mouse_utilities.fmm_spotlight_color,
+        4 => cfg.mouse_utilities.highlighter_left_color,
+        5 => cfg.mouse_utilities.highlighter_right_color,
+        6 => cfg.mouse_utilities.crosshairs_color,
+        7 => cfg.mouse_utilities.crosshairs_border_color,
+        8 => cfg.mouse_utilities.highlighter_always_color,
+        _ => unreachable!("unknown color target"),
+    }
+}
+
+fn set_color(cfg: &mut AppConfig, target: i32, color: RgbColor) {
+    match target {
+        0 => cfg.always_on_top.border_color = color,
+        1 => cfg.screen_ruler.line_color = color,
+        2 => cfg.mouse_utilities.fmm_bg_color = color,
+        3 => cfg.mouse_utilities.fmm_spotlight_color = color,
+        4 => cfg.mouse_utilities.highlighter_left_color = color,
+        5 => cfg.mouse_utilities.highlighter_right_color = color,
+        6 => cfg.mouse_utilities.crosshairs_color = color,
+        7 => cfg.mouse_utilities.crosshairs_border_color = color,
+        8 => {
+            let m = &mut cfg.mouse_utilities;
+            m.highlighter_always_color = color;
+            // The default idle circle is transparent. A newly selected color
+            // should be visible without requiring another slider adjustment.
+            if m.highlighter_mode == HighlightMode::Circle && m.highlighter_always_opacity == 0 {
+                m.highlighter_always_opacity = 50;
+            }
+        }
+        _ => unreachable!("unknown color target"),
+    }
+}
+
+fn set_ui_color(main: &MainWindow, target: i32, color: Color) {
+    match target {
+        0 => main.set_aot_border_color(color),
+        1 => main.set_ruler_color(color),
+        2 => main.set_fmm_bg_color(color),
+        3 => main.set_fmm_spot_color(color),
+        4 => main.set_hl_left_color(color),
+        5 => main.set_hl_right_color(color),
+        6 => main.set_ch_color(color),
+        7 => main.set_ch_border_color(color),
+        8 => main.set_hl_always_color(color),
+        _ => unreachable!("unknown color target"),
+    }
+}
+
+fn preview(st: &SharedAppState, target: i32, config: &AppConfig) {
+    match target {
+        0 => st.aot.apply_config(config),
+        2..=8 => st.mouse_utils.apply_config(&config.mouse_utilities),
+        _ => {}
+    }
+}
+
 pub fn install(main: &MainWindow, state: &Arc<SharedAppState>) {
     let owner = main.as_weak();
     let state = Arc::clone(state);
     let active = RefCell::new(None);
-    main.on_open_border_picker(move |x, y, ruler| {
+    main.on_open_color_picker_flyout(move |target, x, y| {
         let Some(main) = owner.upgrade() else { return };
         let (Some(hwnd), Ok(p)) = (slint_hwnd(main.window()), BorderPicker::new()) else {
             return;
         };
-        p.global::<Theme>()
-            .invoke_apply_dark(main.global::<Theme>().get_dark());
+        apply_theme(p.global::<Theme>(), main.global::<Theme>().get_dark());
         p.global::<I18n>().set_en(main.global::<I18n>().get_en());
-        let original = if ruler {
-            state.config.read().screen_ruler.line_color
-        } else {
-            state.config.read().always_on_top.border_color
-        };
+        let original = get_color(&state.config.read(), target);
         let (h, s, v) = original.to_hsv();
         display(&p, h, s, v);
 
@@ -100,19 +156,15 @@ pub fn install(main: &MainWindow, state: &Arc<SharedAppState>) {
                 return;
             }
             if let Some(main) = owner.upgrade() {
-                if ruler {
-                    main.set_ruler_color(rgb_to_slint(color));
-                } else {
-                    main.set_aot_border_color(rgb_to_slint(color));
-                }
+                set_ui_color(&main, target, rgb_to_slint(color));
             }
-            if ruler {
+            if target == 1 {
                 return;
             }
             // Preview without disk writes or hotkey re-registration while dragging.
             let mut config = st.config.read().clone();
-            config.always_on_top.border_color = color;
-            st.aot.apply_config(&config);
+            set_color(&mut config, target, color);
+            preview(&st, target, &config);
         });
         let weak = p.as_weak();
         p.on_edit(move |i, text, mode| {
@@ -128,25 +180,22 @@ pub fn install(main: &MainWindow, state: &Arc<SharedAppState>) {
             if !p.window().is_visible() {
                 return;
             }
-            let _ = p.hide();
-            let color = if save { current(&p) } else { original };
+            crate::hide_window(&p);
+            let color = current(&p);
             let mut config = st.config.read().clone();
-            if ruler {
-                if color != config.screen_ruler.line_color {
-                    config.screen_ruler.line_color = color;
-                    st.save_and_apply(config);
-                }
-            } else if color != config.always_on_top.border_color {
-                config.always_on_top.border_color = color;
+            if save && color != get_color(&config, target) {
+                set_color(&mut config, target, color);
                 st.save_and_apply(config);
             } else {
-                st.aot.apply_config(&config);
+                preview(&st, target, &config);
             }
             if let Some(main) = owner.upgrade() {
-                if ruler {
-                    main.set_ruler_color(rgb_to_slint(color));
-                } else {
-                    main.set_aot_border_color(rgb_to_slint(color));
+                let cfg = st.config.read();
+                set_ui_color(&main, target, rgb_to_slint(get_color(&cfg, target)));
+                if target == 8 {
+                    main.set_hl_always_opacity(
+                        cfg.mouse_utilities.highlighter_always_opacity as i32,
+                    );
                 }
             }
         });

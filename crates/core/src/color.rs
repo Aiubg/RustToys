@@ -13,13 +13,13 @@ impl RgbColor {
     }
 
     pub fn from_hex(input: &str) -> Option<Self> {
-        let s = input.trim().trim_start_matches('#');
-        if s.len() != 6 || !s.is_ascii() {
+        let s = input.trim();
+        let s = s.strip_prefix('#').unwrap_or(s);
+        if s.len() != 6 || s.starts_with('+') {
             return None;
         }
-        let r = u8::from_str_radix(&s[0..2], 16).ok()?;
-        let g = u8::from_str_radix(&s[2..4], 16).ok()?;
-        let b = u8::from_str_radix(&s[4..6], 16).ok()?;
+        let rgb = u32::from_str_radix(s, 16).ok()?;
+        let [_, r, g, b] = rgb.to_be_bytes();
         Some(Self { r, g, b })
     }
 

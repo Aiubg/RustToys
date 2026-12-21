@@ -31,9 +31,20 @@ export struct ConflictModuleEntry {
 }
 
 export struct ConflictGroupItem {
-    hotkey-id: string,
+    module-idx: int,
     keys: [string],
     ignored: bool,
     modules: [ConflictModuleEntry],
     has-system-conflict: bool,
+}
+
+export enum Utility {
+    awake, color-picker, crop-and-lock, find-my-mouse, highlighter,
+    crosshairs, ruler, shortcut-guide, window-pinner,
+}
+
+export struct UtilityEntry {
+    tool: Utility,
+    enabled: bool,
+    rank: int,
 }

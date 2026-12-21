@@ -1,135 +1,109 @@
+import { Utility, UtilityEntry } from "types.slint";
+import { AllPrograms } from "utility_views.slint";
 import { Theme } from "theme.slint";
 import { I18n } from "i18n.slint";
-import { IconChevronRight, IconChevronLeft, IconSettings } from "icons.slint";
-import { UtilitiesList, SortButton, FlyoutSurface } from "components.slint";
-
-component FlyoutTile inherits Rectangle {
-    in property <image> icon;
-    in property <string> label;
-    callback clicked();
-
-    width: 108px;
-    height: 96px;
-    border-radius: 6px;
-    background: ta.has-hover ? Theme.bg-nav-hover : transparent;
-
-    VerticalLayout {
-        alignment: center;
-        spacing: 8px;
-        padding: 6px;
-
-        HorizontalLayout {
-            alignment: center;
-            Image {
-                source: root.icon;
-                width: 34px;
-                height: 34px;
-                image-fit: contain;
-            }
-        }
-        Text {
-            text: root.label;
-            color: Theme.text-primary;
-            font-size: 13px;
-            font-weight: 400;
-            horizontal-alignment: center;
-        }
-    }
-
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
+import { Glyphs, FluentIcon } from "icons.slint";
+import { FlyoutSurface, QuickAccessTile } from "components.slint";
 
 component TrayPanel inherits FlyoutSurface {
-    offset: 18px;
+    offset: 16px;
     border-width: 0px;
     border-radius: 0px;
     background: Theme.bg-flyout;
     VerticalLayout { @children }
 }
 
-/// Exact Screenshot 1 tray flyout proportions (388x468) with single Settings gear at bottom-right
+/// Windows 11 PowerToys Tray Flyout with cover-slide transition.
 export component TrayFlyoutWindow inherits Window {
     title: "RustToys";
     default-font-family: Theme.font;
+    default-font-weight: Theme.body-weight;
     default-font-size: Theme.body;
     no-frame: true;
     always-on-top: true;
-    width: 388px;
-    height: 468px;
+    width: 386px;
+    preferred-height: 508px;
+    min-height: 240px;
     background: Theme.bg-flyout;
 
-    in-out property <int> view-mode: 0; // 0=快速访问, 1=实用程序
+    in-out property <int> view-mode: 0; // 0=Quick Access, 1=All programs
     in-out property <bool> sort-by-status: false;
-    callback sort-changed(bool);
-    in-out property <bool> aot-enabled: true;
+    in property <[UtilityEntry]> utilities;
     in-out property <bool> cp-enabled: true;
+    in-out property <bool> ruler-enabled: true;
+    in-out property <bool> sg-enabled: true;
+    in-out property <bool> crop-enabled;
 
+    callback sort-changed(bool);
     callback launch-color-picker();
-    in-out property <bool> ruler-enabled;
     callback launch-ruler();
-    callback ruler-toggled(bool);
+    callback launch-shortcut-guide();
+    callback launch-crop-and-lock();
     callback open-general-settings();
-    callback aot-toggled(bool);
-    callback cp-toggled(bool);
+    callback utility-toggled(Utility, bool);
 
     TrayPanel {
         width: parent.width;
         height: parent.height;
 
-        // Animated page stage with Win11 cover-slide transition between 快速访问 and 实用程序
         stage := Rectangle {
             vertical-stretch: 1;
             clip: true;
 
-            // BASE PAGE (VIEW 0): 快速访问 — subtly recedes & dims while covered
+            // Base page (View 0): Quick Access
             Rectangle {
                 x: root.view-mode == 1 ? -32px : 0px;
                 y: 0px;
                 width: parent.width;
                 height: parent.height;
+                visible: root.view-mode == 0 || self.x > -31.5px;
                 opacity: root.view-mode == 1 ? 0.35 : 1.0;
 
-                animate x { duration: Theme.motion ? 220ms : 0ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1.0); }
-                animate opacity { duration: Theme.motion ? 220ms : 0ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1.0); }
+                animate x { duration: Theme.anim-slow; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+                animate opacity { duration: Theme.anim-normal; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
 
                 VerticalLayout {
-                    padding: 20px;
-                    spacing: 18px;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-top: 32px;
+                    spacing: 26px;
                     alignment: start;
 
                     HorizontalLayout {
-                        height: 30px;
+                        height: 26px;
                         alignment: space-between;
 
                         Text {
                             text: I18n.home-quick-access;
                             color: Theme.text-primary;
-                            font-size: 16px;
+                            font-size: Theme.body;
                             font-weight: Theme.heading-weight;
                             vertical-alignment: center;
                         }
 
                         Rectangle {
-                            height: 28px;
-                            border-radius: 4px;
+                            height: 26px;
+                            border-radius: Theme.radius-control;
                             background: more-ta.has-hover ? Theme.bg-nav-hover : Theme.bg-card;
                             border-width: 1px;
                             border-color: Theme.border-card;
+                            animate background { duration: Theme.anim-fast; }
 
                             HorizontalLayout {
                                 padding-left: 10px;
                                 padding-right: 8px;
-                                spacing: 5px;
+                                spacing: 12px;
                                 Text {
                                     text: I18n.flyout-more;
                                     color: Theme.text-primary;
                                     font-size: Theme.caption;
+                                    font-weight: Theme.body-weight;
                                     vertical-alignment: center;
                                 }
-                                IconChevronRight {
+                                FluentIcon {
+                                    glyph: Glyphs.chevron-right;
+                                    icon-size: 10px;
+                                    icon-color: Theme.text-secondary;
                                     y: (parent.height - self.height) / 2;
                                 }
                             }
@@ -145,147 +119,61 @@ export component TrayFlyoutWindow inherits Window {
                         spacing: 8px;
                         alignment: start;
 
-                        if root.cp-enabled: FlyoutTile {
+                        if root.cp-enabled: QuickAccessTile {
                             icon: @image-url("../assets/icons/color_picker.png");
                             label: I18n.mod-cp;
                             clicked => { root.launch-color-picker(); }
                         }
-                        if root.ruler-enabled: FlyoutTile {
+                        if root.ruler-enabled: QuickAccessTile {
                             icon: @image-url("../assets/icons/screen_ruler.png");
                             label: I18n.mod-ruler;
                             clicked => { root.launch-ruler(); }
                         }
-                    }
-                }
-            }
-
-            // COVER PAGE (VIEW 1): 实用程序 — slides in from right to cover 快速访问
-            all-apps-page := Rectangle {
-                x: root.view-mode == 1 ? 0px : parent.width;
-                y: 0px;
-                width: parent.width;
-                height: parent.height;
-                visible: root.view-mode == 1 || self.x < parent.width - 0.5px;
-                background: Theme.bg-flyout;
-
-                animate x { duration: Theme.motion ? 220ms : 0ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1.0); }
-
-                // Subtle vertical seam visible only while sliding over base page
-                if self.x > 0.5px: Rectangle {
-                    x: 0px;
-                    y: 0px;
-                    width: 1px;
-                    height: parent.height;
-                    background: Theme.border-subtle;
-                }
-
-                VerticalLayout {
-                    padding: 20px;
-                    spacing: 18px;
-                    alignment: start;
-
-                    HorizontalLayout {
-                        height: 30px;
-                        alignment: space-between;
-
-                        Text {
-                            text: I18n.home-utilities;
-                            color: Theme.text-primary;
-                            font-size: 16px;
-                            font-weight: Theme.heading-weight;
-                            vertical-alignment: center;
+                        if root.sg-enabled: QuickAccessTile {
+                            icon: @image-url("../assets/icons/shortcut_guide.png");
+                            label: I18n.mod-sg;
+                            clicked => { root.launch-shortcut-guide(); }
                         }
-
-                        HorizontalLayout {
-                            spacing: 8px;
-                            alignment: end;
-
-                            SortButton {
-                                by-status: root.sort-by-status;
-                                choose(v) => { root.sort-changed(v); }
-                            }
-
-                            Rectangle {
-                                height: 28px;
-                                border-radius: 4px;
-                                background: back-ta.has-hover ? Theme.bg-nav-hover : Theme.bg-card;
-                                border-width: 1px;
-                                border-color: Theme.border-card;
-
-                                HorizontalLayout {
-                                    padding-left: 8px;
-                                    padding-right: 10px;
-                                    spacing: 5px;
-                                    IconChevronLeft {
-                                        y: (parent.height - self.height) / 2;
-                                    }
-                                    Text {
-                                        text: I18n.flyout-back;
-                                        color: Theme.text-primary;
-                                        font-size: Theme.caption;
-                                        vertical-alignment: center;
-                                    }
-                                }
-
-                                back-ta := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.view-mode = 0; }
-                                }
-                            }
-                        }
-                    }
-
-                    VerticalLayout {
-                        spacing: 2px;
-                        alignment: start;
-
-                        UtilitiesList {
-                            by-status: root.sort-by-status;
-                            aot-enabled <=> root.aot-enabled;
-                            cp-enabled <=> root.cp-enabled;
-                            ruler-enabled <=> root.ruler-enabled;
-                            toggled(page, v) => {
-                                if (page == 2) { root.aot-toggled(v); }
-                                if (page == 3) { root.cp-toggled(v); }
-                                if (page == 4) { root.ruler-toggled(v); }
-                            }
+                        if root.crop-enabled: QuickAccessTile {
+                            icon: @image-url("../assets/icons/crop_and_lock.png");
+                            label: I18n.mod-crop;
+                            clicked => { root.launch-crop-and-lock(); }
                         }
                     }
                 }
             }
-        }
 
-        // Bottom Footer Bar: ONLY the Settings Gear button (clicking opens 常规 General settings)
-        Rectangle {
-            height: 48px;
-            background: Theme.bg-flyout-footer;
-
-            Rectangle {
-                y: 0px;
-                width: parent.width;
-                height: 1px;
-                background: Theme.border-subtle;
-            }
-
-            HorizontalLayout {
-                padding-right: 12px;
-                alignment: end;
-
+            if root.view-mode == 0: Rectangle {
+                y: parent.height - self.height;
+                height: 48px;
+                background: Theme.bg-flyout-footer;
+                Rectangle { y: 0px; height: 1px; background: Theme.border-subtle; }
                 Rectangle {
+                    x: parent.width - self.width - 12px;
                     width: 34px;
                     height: 34px;
-                    y: (parent.height - self.height) / 2;
-                    border-radius: 5px;
+                    border-radius: Theme.radius-control;
                     background: gear-ta.has-hover ? Theme.bg-nav-hover : transparent;
-                    IconSettings {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                    }
+                    animate background { duration: Theme.anim-fast; }
+                    FluentIcon { glyph: Glyphs.settings; }
                     gear-ta := TouchArea {
                         mouse-cursor: pointer;
                         clicked => { root.open-general-settings(); }
                     }
                 }
+            }
+
+            AllPrograms {
+                x: root.view-mode == 1 ? 0px : parent.width;
+                width: parent.width;
+                height: parent.height;
+                visible: root.view-mode == 1 || self.x < parent.width - 0.5px;
+                animate x { duration: Theme.anim-slow; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+                entries: root.utilities;
+                by-status: root.sort-by-status;
+                sort(v) => { root.sort-changed(v); }
+                back => { root.view-mode = 0; }
+                toggled(tool, v) => { root.utility-toggled(tool, v); }
             }
         }
     }

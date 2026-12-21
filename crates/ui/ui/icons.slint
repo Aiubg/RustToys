@@ -1,152 +1,93 @@
 import { Theme } from "theme.slint";
 
-/// Authentic Win11 Fluent Home icon (18px sidebar default matching official PowerToys)
-export component IconHome inherits Rectangle {
-    in property <color> stroke-color: Theme.text-primary;
-    in property <length> icon-size: 18px;
+/// Official Windows 11 Segoe Fluent Icons Unicode code points.
+export global Glyphs {
+    out property <string> hamburger: "\u{e700}";
+    out property <string> home: "\u{e80f}";
+    out property <string> settings: "\u{e713}";
+    out property <string> search: "\u{e721}";
+    out property <string> cancel: "\u{e711}";
+    out property <string> chevron-down: "\u{e70d}";
+    out property <string> chevron-up: "\u{e70e}";
+    out property <string> chevron-right: "\u{e76c}";
+    out property <string> chevron-left: "\u{e76b}";
+    out property <string> copy: "\u{e8c8}";
+    out property <string> eyedropper: "\u{ef3c}";
+    out property <string> sort: "\u{e8cb}";
+    out property <string> shortcut: "\u{eda7}";
+    out property <string> pin: "\u{e718}";
+    out property <string> unpin: "\u{e77a}";
+    out property <string> keyboard: "\u{e765}";
+    out property <string> dock-window: "\u{e8a0}";
+    out property <string> color: "\u{e790}";
+    out property <string> startup: "\u{f71c}";
+    out property <string> minimize-tray: "\u{e75b}";
+    out property <string> language: "\u{f2b7}";
+    out property <string> volume: "\u{e7f3}";
+    out property <string> border-frame: "\u{eb3c}";
+    out property <string> blocked: "\u{ece4}";
+    out property <string> activation: "\u{ec4e}";
+    out property <string> clipboard-format: "\u{f0e3}";
+    out property <string> channel: "\u{e7fb}";
+    out property <string> lightning: "\u{e945}";
+    out property <string> bounds: "\u{ef20}";
+    out property <string> ruler: "\u{ecc6}";
+    out property <string> clock: "\u{e916}";
+    out property <string> mouse: "\u{e961}";
+    out property <string> screen: "\u{e7f4}";
+    out property <string> edit: "\u{e70f}";
+    out property <string> clear: "\u{e894}";
+    out property <string> reset: "\u{e777}";
+    out property <string> checkmark: "\u{e73e}";
+    out property <string> chrome-minimize: "\u{e921}";
+    out property <string> chrome-maximize: "\u{e922}";
+    out property <string> chrome-restore: "\u{e923}";
+    out property <string> chrome-close: "\u{e8bb}";
+    out property <string> warning-solid: "\u{e814}";
+    out property <string> info-exclaim: "\u{f13c}";
+}
+
+/// Unified Windows 11 Segoe Fluent Icons glyph renderer.
+export component FluentIcon inherits Rectangle {
+    in property <string> glyph;
+    in property <length> icon-size: 16px;
+    in property <color> icon-color: Theme.text-primary;
+
     width: root.icon-size;
     height: root.icon-size;
-    Path {
-        width: parent.width;
-        height: parent.height;
-        viewbox-width: 20;
-        viewbox-height: 20;
-        stroke: root.stroke-color;
-        stroke-width: 1.3px;
-        fill: transparent;
-        commands: "M 2.5 9.2 L 9.2 2.9 Q 10 2.2 10.8 2.9 L 17.5 9.2 Q 18 9.7 18 10.5 L 18 16.8 Q 18 17.6 17.2 17.6 L 12.6 17.6 L 12.6 12.4 Q 12.6 11.6 11.8 11.6 L 8.2 11.6 Q 7.4 11.6 7.4 12.4 L 7.4 17.6 L 2.8 17.6 Q 2 17.6 2 16.8 L 2 10.5 Q 2 9.7 2.5 9.2 Z";
-    }
-}
 
-/// Authentic Win11 Fluent 6-tooth Settings Gear icon (18px sidebar / 20px card)
-export component IconSettings inherits Rectangle {
-    in property <color> stroke-color: Theme.text-primary;
-    in property <length> icon-size: 18px;
-    width: root.icon-size;
-    height: root.icon-size;
-    Path {
-        width: parent.width;
-        height: parent.height;
-        viewbox-width: 20;
-        viewbox-height: 20;
-        stroke: root.stroke-color;
-        stroke-width: 1.25px;
-        fill: transparent;
-        commands: "M 8.5 2 L 11.5 2 L 12.0 4.2 C 12.8 4.4 13.5 4.8 14.1 5.4 L 16.3 4.6 L 17.8 7.2 L 16.0 8.7 C 16.1 9.1 16.2 9.6 16.2 10 C 16.2 10.4 16.1 10.9 16.0 11.3 L 17.8 12.8 L 16.3 15.4 L 14.1 14.6 C 13.5 15.2 12.8 15.6 12.0 15.8 L 11.5 18 L 8.5 18 L 8.0 15.8 C 7.2 15.6 6.5 15.2 5.9 14.6 L 3.7 15.4 L 2.2 12.8 L 4.0 11.3 C 3.9 10.9 3.8 10.4 3.8 10 C 3.8 9.6 3.9 9.1 4.0 8.7 L 2.2 7.2 L 3.7 4.6 L 5.9 5.4 C 6.5 4.8 7.2 4.4 8.0 4.2 Z M 10 7.0 A 3.0 3.0 0 1 0 10 13.0 A 3.0 3.0 0 1 0 10 7.0 Z";
-    }
-}
-
-export component IconSearch inherits Rectangle {
-    in property <color> stroke-color: Theme.text-secondary;
-    width: 15px;
-    height: 15px;
-    Path {
-        width: 15px;
-        height: 15px;
-        viewbox-width: 16;
-        viewbox-height: 16;
-        stroke: root.stroke-color;
-        stroke-width: 1.3px;
-        fill: transparent;
-        commands: "M 7 2.2 A 4.8 4.8 0 1 0 7 11.8 A 4.8 4.8 0 1 0 7 2.2 M 10.7 10.7 L 14.3 14.3";
-    }
-}
-
-/// Unified 14x14 Chevron Down/Up used everywhere (sidebar groups, expanders, comboboxes)
-export component IconChevronDown inherits Rectangle {
-    in property <color> stroke-color: Theme.text-secondary;
-    in property <bool> expanded: false;
-    width: 14px;
-    height: 14px;
     Text {
-        text: root.expanded ? "\u{e70e}" : "\u{e70d}";
-        font-family: "Segoe Fluent Icons";
-        font-size: 10px;
-        color: root.stroke-color;
+        width: parent.width;
+        height: parent.height;
+        text: root.glyph;
+        font-family: Theme.icon-font;
+        font-size: root.icon-size;
+        font-weight: 400;
+        color: root.icon-color;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
 }
 
-/// Unified 14x14 Chevron Right used everywhere (utility rows, flyout "更多 >")
-export component IconChevronRight inherits Rectangle {
-    in property <color> stroke-color: Theme.text-secondary;
-    width: 14px;
-    height: 14px;
-    Path {
-        width: 14px;
-        height: 14px;
-        viewbox-width: 14;
-        viewbox-height: 14;
-        stroke: root.stroke-color;
-        stroke-width: 1.35px;
-        fill: transparent;
-        commands: "M 4.75 2.25 L 9.5 7 L 4.75 11.75";
+/// Use the Windows glyphs at both endpoints, including on the software renderer.
+export component AnimatedChevron inherits Rectangle {
+    in property <bool> expanded: false;
+    in property <color> icon-color: Theme.text-secondary;
+    width: 12px;
+    height: 12px;
+    property <float> progress: expanded ? 1 : 0;
+    animate progress { duration: Theme.anim-normal; easing: ease-in-out; }
+    FluentIcon {
+        glyph: Glyphs.chevron-down;
+        icon-size: 10px;
+        icon-color: root.icon-color;
+        opacity: 1 - root.progress;
     }
-}
-
-/// Unified 14x14 Chevron Left used everywhere (flyout "< 返回")
-export component IconChevronLeft inherits Rectangle {
-    in property <color> stroke-color: Theme.text-secondary;
-    width: 14px;
-    height: 14px;
-    Path {
-        width: 14px;
-        height: 14px;
-        viewbox-width: 14;
-        viewbox-height: 14;
-        stroke: root.stroke-color;
-        stroke-width: 1.35px;
-        fill: transparent;
-        commands: "M 9.25 2.25 L 4.5 7 L 9.25 11.75";
-    }
-}
-
-export component IconCopy inherits Rectangle {
-    in property <color> stroke-color: Theme.text-primary;
-    width: 15px;
-    height: 15px;
-    Path {
-        width: 15px;
-        height: 15px;
-        viewbox-width: 16;
-        viewbox-height: 16;
-        stroke: root.stroke-color;
-        stroke-width: 1.2px;
-        fill: transparent;
-        commands: "M 5.5 5 L 12.2 5 Q 13 5 13 5.8 L 13 13.2 Q 13 14 12.2 14 L 5.8 14 Q 5 14 5 13.2 L 5 5.8 Q 5 5 5.5 5 Z M 3.2 10.5 L 3.2 3.6 Q 3.2 2.8 4 2.8 L 10.5 2.8";
-    }
-}
-
-export component IconDropper inherits Rectangle {
-    in property <color> stroke-color: Theme.text-primary;
-    width: 15px;
-    height: 15px;
-    Path {
-        width: 15px;
-        height: 15px;
-        viewbox-width: 16;
-        viewbox-height: 16;
-        stroke: root.stroke-color;
-        stroke-width: 1.25px;
-        fill: transparent;
-        commands: "M 13.2 2.8 A 1.7 1.7 0 0 0 10.8 2.8 L 9.2 4.4 L 11.6 6.8 L 13.2 5.2 A 1.7 1.7 0 0 0 13.2 2.8 M 8.5 3.7 L 12.3 7.5 M 10.2 6.2 L 5 11.4 L 2.5 13.5 L 4.6 11 L 9.8 5.8";
-    }
-}
-
-export component IconSort inherits Rectangle {
-    in property <color> stroke-color: Theme.text-secondary;
-    width: 15px;
-    height: 15px;
-    Path {
-        width: 15px;
-        height: 15px;
-        viewbox-width: 16;
-        viewbox-height: 16;
-        stroke: root.stroke-color;
-        stroke-width: 1.25px;
-        fill: transparent;
-        commands: "M 5 3 L 5 13 M 3 5 L 5 3 L 7 5 M 11 13 L 11 3 M 9 11 L 11 13 L 13 11";
+    FluentIcon {
+        glyph: Glyphs.chevron-up;
+        icon-size: 10px;
+        icon-color: root.icon-color;
+        opacity: root.progress;
     }
 }
 
@@ -155,315 +96,64 @@ export component IconCheckBadge inherits Rectangle {
     height: 20px;
     border-radius: 10px;
     background: Theme.success;
-    Path {
-        width: 20px;
-        height: 20px;
-        viewbox-width: 20;
-        viewbox-height: 20;
-        stroke: #ffffff;
-        stroke-width: 1.8px;
-        fill: transparent;
-        commands: "M 5.8 10.2 L 8.8 13.2 L 14.5 7.2";
+
+    FluentIcon {
+        glyph: Glyphs.checkmark;
+        icon-size: 11px;
+        icon-color: #ffffff;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
     }
 }
 
 export component IconWarningBadge inherits Rectangle {
     width: 20px;
     height: 20px;
-    Path {
-        width: 20px;
-        height: 20px;
-        viewbox-width: 20;
-        viewbox-height: 20;
-        fill: #b4690e;
-        commands: "M 10 2 L 18.5 17 L 1.5 17 Z";
-    }
-    Text {
-        text: "!";
-        color: #ffffff;
-        font-size: 11px;
-        font-weight: 800;
-        y: 2px;
-        width: parent.width;
-        height: parent.height - 2px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+
+    FluentIcon {
+        glyph: Glyphs.warning-solid;
+        icon-size: 20px;
+        icon-color: Theme.warning;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
     }
 }
 
-export component IconKeyboard inherits Rectangle {
-    in property <color> stroke-color: Theme.text-primary;
-    width: 20px;
-    height: 20px;
-    Path {
-        width: 20px;
-        height: 20px;
-        viewbox-width: 20;
-        viewbox-height: 20;
-        stroke: root.stroke-color;
-        stroke-width: 1.25px;
-        fill: transparent;
-        commands: "M 2.5 5 Q 1.5 5 1.5 6 L 1.5 14 Q 1.5 15 2.5 15 L 17.5 15 Q 18.5 15 18.5 14 L 18.5 6 Q 18.5 5 17.5 5 Z M 4.8 8.2 L 6.4 8.2 M 9.2 8.2 L 10.8 8.2 M 13.6 8.2 L 15.2 8.2 M 5.5 11.8 L 14.5 11.8";
-    }
-}
-
-export component IconPalette inherits Rectangle {
-    in property <color> stroke-color: Theme.text-primary;
-    width: 20px;
-    height: 20px;
-    Path {
-        width: 20px;
-        height: 20px;
-        viewbox-width: 20;
-        viewbox-height: 20;
-        stroke: root.stroke-color;
-        stroke-width: 1.25px;
-        fill: transparent;
-        commands: "M 10 2.2 C 5.6 2.2 2.2 5.6 2.2 10 C 2.2 14.4 5.7 17.8 10 17.8 C 11.5 17.8 12.3 16.9 12.3 15.8 C 12.3 15.1 11.9 14.7 11.7 14.2 C 11.3 13.6 11.8 12.8 12.7 12.8 L 14.4 12.8 C 16.4 12.8 17.8 11.3 17.8 9.4 C 17.8 5.4 14.3 2.2 10 2.2 Z";
-    }
-    Rectangle { x: 5.5px; y: 7.8px; width: 2.2px; height: 2.2px; border-radius: 1.1px; background: root.stroke-color; }
-    Rectangle { x: 9.0px; y: 5.5px; width: 2.2px; height: 2.2px; border-radius: 1.1px; background: root.stroke-color; }
-    Rectangle { x: 12.6px; y: 7.2px; width: 2.2px; height: 2.2px; border-radius: 1.1px; background: root.stroke-color; }
-}
-
-export component IconStartup inherits Rectangle {
-    in property <color> stroke-color: Theme.text-primary;
-    width: 20px;
-    height: 20px;
-    Path {
-        width: 20px;
-        height: 20px;
-        viewbox-width: 20;
-        viewbox-height: 20;
-        stroke: root.stroke-color;
-        stroke-width: 1.25px;
-        fill: transparent;
-        commands: "M 3 4.2 Q 2 4.2 2 5.2 L 2 14.8 Q 2 15.8 3 15.8 L 17 15.8 Q 18 15.8 18 14.8 L 18 5.2 Q 18 4.2 17 4.2 Z M 10 13.2 L 10 7.2 M 7.2 9.8 L 10 7.0 L 12.8 9.8";
-    }
-}
-
-export component IconVolume inherits Rectangle {
-    in property <color> stroke-color: Theme.text-primary;
-    width: 20px;
-    height: 20px;
-    Path {
-        width: 20px;
-        height: 20px;
-        viewbox-width: 20;
-        viewbox-height: 20;
-        stroke: root.stroke-color;
-        stroke-width: 1.25px;
-        fill: transparent;
-        commands: "M 2.8 7.5 L 6.5 7.5 L 11.5 3.6 L 11.5 16.4 L 6.5 12.5 L 2.8 12.5 Z M 14.5 6.8 C 16.2 8.4 16.2 11.6 14.5 13.2";
-    }
-}
-
-export component IconBorderFrame inherits Rectangle {
-    in property <color> stroke-color: Theme.text-primary;
-    width: 20px;
-    height: 20px;
-    Path {
-        width: 20px;
-        height: 20px;
-        viewbox-width: 20;
-        viewbox-height: 20;
-        stroke: root.stroke-color;
-        stroke-width: 1.25px;
-        fill: transparent;
-        commands: "M 3.2 3.5 Q 2.2 3.5 2.2 4.5 L 2.2 15.5 Q 2.2 16.5 3.2 16.5 L 16.8 16.5 Q 17.8 16.5 17.8 15.5 L 17.8 4.5 Q 17.8 3.5 16.8 3.5 Z M 5.8 6.8 L 14.2 6.8 L 14.2 13.2 L 5.8 13.2 Z";
-    }
-}
-
-export component IconBanCircle inherits Rectangle {
-    in property <color> stroke-color: Theme.text-primary;
-    width: 20px;
-    height: 20px;
-    Path {
-        width: 20px;
-        height: 20px;
-        viewbox-width: 20;
-        viewbox-height: 20;
-        stroke: root.stroke-color;
-        stroke-width: 1.25px;
-        fill: transparent;
-        commands: "M 10 2.5 A 7.5 7.5 0 1 0 10 17.5 A 7.5 7.5 0 1 0 10 2.5 M 6 10 L 14 10";
-    }
-}
-
-export component IconWinLogo inherits Rectangle {
-    in property <color> fill-color: #ffffff;
-    in property <length> icon-size: 11px;
-    width: root.icon-size;
-    height: root.icon-size;
-    property <length> gap: root.icon-size * 0.12;
-    property <length> cell: (root.icon-size - root.gap) / 2;
-    Rectangle { x: 0px; y: 0px; width: root.cell; height: root.cell; background: root.fill-color; }
-    Rectangle { x: root.cell + root.gap; y: 0px; width: root.cell; height: root.cell; background: root.fill-color; }
-    Rectangle { x: 0px; y: root.cell + root.gap; width: root.cell; height: root.cell; background: root.fill-color; }
-    Rectangle { x: root.cell + root.gap; y: root.cell + root.gap; width: root.cell; height: root.cell; background: root.fill-color; }
-}
-
-/// Hollow Shift upward arrow with base bar matching Screenshot 2 PowerToys hotkey dialog
-export component IconShiftKey inherits Rectangle {
-    in property <color> stroke-color: #ffffff;
-    width: 22px;
-    height: 22px;
-    Path {
-        width: 22px;
-        height: 22px;
-        viewbox-width: 24;
-        viewbox-height: 24;
-        stroke: root.stroke-color;
-        stroke-width: 1.8px;
-        fill: transparent;
-        commands: "M 12 3.5 L 19 11.5 L 15 11.5 L 15 16.5 L 9 16.5 L 9 11.5 L 5 11.5 Z M 7.5 19.5 L 16.5 19.5";
-    }
-}
-
-/// Counter-clockwise reset arrow icon for "重置" button in Hotkey Dialog
-export component IconReset inherits Rectangle {
-    in property <color> stroke-color: Theme.text-primary;
-    width: 14px;
-    height: 14px;
-    Path {
-        width: 14px;
-        height: 14px;
-        viewbox-width: 16;
-        viewbox-height: 16;
-        stroke: root.stroke-color;
-        stroke-width: 1.25px;
-        fill: transparent;
-        commands: "M 3.2 7.8 A 5.2 5.2 0 1 0 4.6 4.2 M 3.2 2.4 L 3.2 5.2 L 6.0 5.2";
-    }
-}
-
-/// Circular amber warning icon (!) matching Screenshot 2 conflict InfoBar
 export component IconConflictBadge inherits Rectangle {
     width: 18px;
     height: 18px;
     border-radius: 9px;
-    background: #9d5d00;
-    Text {
-        text: "!";
-        color: #ffffff;
-        font-size: 12px;
-        font-weight: 700;
-        width: parent.width;
-        height: parent.height;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    background: Theme.warning;
+
+    FluentIcon {
+        glyph: Glyphs.info-exclaim;
+        icon-size: 15px;
+        icon-color: Theme.dark ? #111111 : #ffffff;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
     }
 }
 
-export component IconEditPen inherits Rectangle {
-    in property <color> stroke-color: Theme.text-secondary;
-    width: 15px;
-    height: 15px;
-    Path {
-        width: 15px;
-        height: 15px;
-        viewbox-width: 16;
-        viewbox-height: 16;
-        stroke: root.stroke-color;
-        stroke-width: 1.25px;
-        fill: transparent;
-        commands: "M 11.4 2.4 L 13.6 4.6 L 5.2 13 L 2.4 13.6 L 3 10.8 Z";
-    }
-}
-
-export component IconMinimize inherits Rectangle {
-    in property <color> stroke-color: Theme.text-primary;
-    width: 10px;
-    height: 10px;
-    Rectangle {
-        x: 0px;
-        y: 5px;
-        width: 10px;
-        height: 1px;
-        background: root.stroke-color;
-    }
-}
-
-export component IconMaximize inherits Rectangle {
-    in property <color> stroke-color: Theme.text-primary;
-    in property <bool> maximized: false;
-    width: 10px;
-    height: 10px;
-    if !maximized: Rectangle {
-        width: 10px;
-        height: 10px;
-        border-width: 1px;
-        border-color: root.stroke-color;
-        background: transparent;
-    }
-    if maximized: Rectangle {
-        width: 10px;
-        height: 10px;
-        Rectangle {
-            x: 2px;
-            y: 0px;
-            width: 8px;
-            height: 8px;
-            border-width: 1px;
-            border-color: root.stroke-color;
-            background: transparent;
-        }
-        Rectangle {
-            x: 0px;
-            y: 2px;
-            width: 8px;
-            height: 8px;
-            border-width: 1px;
-            border-color: root.stroke-color;
-            background: Theme.bg-chrome;
-        }
-    }
-}
-
-export component IconClose inherits Rectangle {
-    in property <color> stroke-color: Theme.text-primary;
-    width: 10px;
-    height: 10px;
-    Path {
-        width: 10px;
-        height: 10px;
-        viewbox-width: 10;
-        viewbox-height: 10;
-        stroke: root.stroke-color;
-        stroke-width: 1.1px;
-        fill: transparent;
-        commands: "M 0.5 0.5 L 9.5 9.5 M 9.5 0.5 L 0.5 9.5";
-    }
-}
-
-/// Win11 Fluent Language icon (globe/A-文 style matching General -> Language row)
-export component IconLanguage inherits Rectangle {
-    in property <color> stroke-color: Theme.text-primary;
-    width: 20px;
-    height: 20px;
-    Path {
-        width: 20px;
-        height: 20px;
-        viewbox-width: 20;
-        viewbox-height: 20;
-        stroke: root.stroke-color;
-        stroke-width: 1.3px;
-        fill: transparent;
-        commands: "M 3 13.5 L 6.2 4.5 L 9.4 13.5 M 4.2 10.6 L 8.2 10.6 M 11 7.2 L 17.5 7.2 M 14.2 5.2 L 14.2 7.2 M 16.4 7.2 C 15.8 10.5 14 13.2 11.4 14.8 M 12.2 9.4 C 13.4 11.5 15.2 13.4 17.4 14.8";
-    }
-}
-
-/// Official Windows 11 4-pane blue logo for System Shortcut conflict rows
-export component IconWinColor inherits Rectangle {
-    in property <length> icon-size: 20px;
+/// Microsoft PowerToys, Common.UI.Controls/Controls/KeyVisual/KeyCharPresenter.xaml.
+export component IconWinLogo inherits Path {
+    in property <color> fill-color: Theme.keycap-text;
+    in property <length> icon-size: 12px;
     width: root.icon-size;
     height: root.icon-size;
+    viewbox-width: 20;
+    viewbox-height: 20;
+    fill: root.fill-color;
+    commands: "M9 20H0V11H9V20ZM20 20H11V11H20V20ZM9 9H0V0H9V9ZM20 9H11V0H20V9Z";
+}
 
-    property <length> cell: (root.icon-size - 2px) / 2;
-    property <color> blue: #00a4ef;
+/// Windows 11 blue 4-pane logo for system shortcut conflict rows.
+export component IconWinColor inherits IconWinLogo {
+    icon-size: 20px;
+    fill-color: #00a4ef;
+}
 
-    Rectangle { x: 0px; y: 0px; width: root.cell; height: root.cell; background: root.blue; border-radius: 1px; }
-    Rectangle { x: root.cell + 2px; y: 0px; width: root.cell; height: root.cell; background: root.blue; border-radius: 1px; }
-    Rectangle { x: 0px; y: root.cell + 2px; width: root.cell; height: root.cell; background: root.blue; border-radius: 1px; }
-    Rectangle { x: root.cell + 2px; y: root.cell + 2px; width: root.cell; height: root.cell; background: root.blue; border-radius: 1px; }
+export component IconShiftKey inherits FluentIcon {
+    in property <color> stroke-color: Theme.keycap-text;
+    icon-color: root.stroke-color;
+    glyph: "\u{e752}";
 }

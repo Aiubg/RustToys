@@ -2,58 +2,90 @@ import { I18n } from "i18n.slint";
 import { Palette } from "std-widgets.slint";
 
 export global Theme {
-    // Use the same resolved scheme for custom colors and standard Slint widgets.
+    // Share the resolved scheme between custom surfaces and standard Slint widgets.
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
 
     public function apply-dark(enabled: bool) {
         Palette.color-scheme = enabled ? ColorScheme.dark : ColorScheme.light;
     }
 
+    // System preferences synced from Win32 (SPI_GETCLIENTAREAANIMATION + Explorer AccentPalette).
     in-out property <bool> motion: true;
-    out property <length> nav-child-indent: 32px;
+    in-out property <color> accent-light: #005fb8;
+    in-out property <color> accent-light-hover: #004e99;
+    in-out property <color> accent-dark: #60cdff;
+    in-out property <color> accent-dark-hover: #78d5ff;
 
-    out property <string> font: I18n.en ? "Segoe UI Variable Text" : "Microsoft YaHei UI";
-    // YaHei UI has no intermediate semibold face. Avoid snapping to bold.
-    out property <int> heading-weight: I18n.en ? 600 : 500;
+    public function apply-accent(light: color, light-hover: color, dark: color, dark-hover: color) {
+        accent-light = light;
+        accent-light-hover = light-hover;
+        accent-dark = dark;
+        accent-dark-hover = dark-hover;
+    }
+
+    // WinUI 3 Fluent motion durations (ControlFaster / ControlFast / ControlNormal).
+    out property <duration> anim-fast: motion ? 83ms : 0ms;
+    out property <duration> anim-normal: motion ? 167ms : 0ms;
+    out property <duration> anim-slow: motion ? 250ms : 0ms;
+
+    // Navigation & layout geometry aligned with PowerToys NavigationView.
+    out property <length> nav-pane-width: 320px;
+    out property <length> nav-child-indent: 32px;
+    out property <length> radius-control: 4px;
+    out property <length> radius-card: 6px;
+    out property <length> radius-overlay: 8px;
+
+    // Use Regular on light surfaces. Keep the lighter CJK strokes on dark backgrounds.
+    out property <string> font: "Segoe UI Variable Text";
+    out property <string> icon-font: "Segoe Fluent Icons";
+    out property <int> body-weight: dark && !I18n.en ? 300 : 400;
+    out property <int> heading-weight: I18n.en ? 600 : 400;
+    out property <int> title-weight: I18n.en ? 600 : 300;
+
     out property <length> caption: 12px;
     out property <length> body: 14px;
+    out property <length> body-large: 16px;
     out property <length> subtitle: 20px;
     out property <length> title: 28px;
 
+    // WinUI 3 Mica / Fluent surface ramp (Light & Dark).
     out property <color> bg-chrome: dark ? #202020 : #f3f3f3;
-    out property <color> bg-canvas: dark ? #242424 : #f9f9f9;
+    out property <color> bg-canvas: dark ? #272727 : #f9f9f9;
     out property <color> bg-card: dark ? #2d2d2d : #fbfbfb;
-    out property <color> bg-card-hover: dark ? #333333 : #f9f9f9;
-    out property <color> bg-card-sub: dark ? #292929 : #fcfcfc;
-    out property <color> bg-flyout: dark ? #2c2c2c : #fafafa;
-    out property <color> bg-flyout-footer: dark ? #252525 : #f4f4f4;
-    out property <color> bg-nav-selected: dark ? #393939 : #efefef;
-    out property <color> bg-nav-hover: dark ? #404040 : #e8e8e8;
+    out property <color> bg-card-hover: dark ? #323232 : #f6f6f6;
+    out property <color> bg-flyout: dark ? #2c2c2c : #f7f7f7;
+    out property <color> bg-flyout-footer: dark ? #202020 : #f3f3f3;
+    out property <color> bg-nav-selected: dark ? #2d2d2d : #eaeaea;
+    out property <color> bg-nav-hover: dark ? #383838 : #e9e9e9;
+    out property <color> bg-nav-pressed: dark ? #292929 : #ededed;
     out property <color> bg-input: dark ? #2d2d2d : #fbfbfb;
 
-    out property <color> border-subtle: dark ? #383838 : #e6e6e6;
-    out property <color> border-card: dark ? #3a3a3a : #e5e5e5;
-    out property <color> border-strong: dark ? #555555 : #c6c6c6;
-    out property <color> border-input-bottom: dark ? #999999 : #868686;
+    // WinUI 3 stroke tokens.
+    out property <color> border-subtle: dark ? #353535 : #eaeaea;
+    out property <color> border-card: dark ? #383838 : #e5e5e5;
+    out property <color> border-strong: dark ? #8a8a8a : #868686;
+    out property <color> border-input-bottom: dark ? #9a9a9a : #868686;
 
-    out property <color> text-primary: dark ? #f3f3f3 : #1a1a1a;
-    out property <color> text-secondary: dark ? #a6a6a6 : #5f5f5f;
-    out property <color> text-tertiary: dark ? #808080 : #767676;
+    // WinUI 3 text fill hierarchy.
+    out property <color> text-primary: dark ? #ffffff : #1a1a1a;
+    out property <color> text-secondary: dark ? #cfcfcf : #5d5d5d;
+    out property <color> text-tertiary: dark ? #8a8a8a : #888888;
+    out property <color> text-on-accent: dark ? #000000 : #ffffff;
 
-    // Refined Windows 11 slate-blue accent matching official screenshots
-    out property <color> accent: dark ? #60cdff : #445e6b;
-    out property <color> accent-hover: dark ? #78d5ff : #384e59;
-    out property <color> accent-soft: dark ? #60cdff22 : #445e6b18;
+    // Dynamic Windows 11 system accent tokens.
+    out property <color> accent: dark ? accent-dark : accent-light;
+    out property <color> accent-hover: dark ? accent-dark-hover : accent-light-hover;
+    out property <color> accent-soft: accent.with-alpha(dark ? 0.16 : 0.12);
 
-    out property <color> keycap-bg: dark ? #3d4f59 : #455c69;
-    out property <color> keycap-text: #ffffff;
-    out property <color> keycap-subtle-bg: dark ? #363636 : #f3f3f3;
+    out property <color> keycap-bg: accent;
+    out property <color> keycap-text: text-on-accent;
+    out property <color> keycap-subtle-bg: dark ? #363636 : #f8f8f8;
     out property <color> keycap-subtle-border: dark ? #4d4d4d : #d2d2d2;
     out property <color> keycap-conflict-bg: dark ? #433519 : #fff4ce;
     out property <color> keycap-conflict-border: dark ? #9d7a2c : #b69442;
     out property <color> keycap-conflict-text: dark ? #fce100 : #4f3a00;
 
-    out property <color> success: dark ? #6ccb5f : #3d8b37;
+    out property <color> success: dark ? #6ccb5f : #0f7b0f;
     out property <color> warning: dark ? #fce100 : #9d5d00;
     out property <color> close-hover: #c42b1c;
 }

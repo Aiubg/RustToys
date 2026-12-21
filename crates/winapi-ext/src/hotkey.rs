@@ -1,24 +1,20 @@
+use crate::gui_thread::{COMMAND, GuiThread, STOP, message_window, pump_messages};
 use crossbeam_channel::Sender;
 use parking_lot::Mutex;
 use rusttoys_core::{AppEvent, HotkeySpec, Modifiers, ModuleId};
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, Ordering};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
-    UnregisterHotKey,
+    HOT_KEY_MODIFIERS, MAPVK_VSC_TO_VK_EX, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN,
+    MapVirtualKeyW, RegisterHotKey, UnregisterHotKey,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetForegroundWindow, GetMessageW, HHOOK, KBDLLHOOKSTRUCT, MSG, PM_NOREMOVE,
-    PeekMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL,
-    WM_APP, WM_HOTKEY, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    CallNextHookEx, GetForegroundWindow, HHOOK, KBDLLHOOKSTRUCT, PostQuitMessage,
+    SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_HOTKEY, WM_KEYDOWN, WM_SYSKEYDOWN,
 };
 
-const WM_RELOAD_HOTKEYS: u32 = WM_APP + 101;
 const PROBE_HOTKEY_ID: i32 = 0x5A5A;
 
 fn to_win_modifiers(spec: &HotkeySpec) -> HOT_KEY_MODIFIERS {
@@ -44,28 +40,22 @@ fn to_win_modifiers(spec: &HotkeySpec) -> HOT_KEY_MODIFIERS {
 pub fn probe_system_hotkey_conflict(spec: &HotkeySpec, is_en: bool) -> Option<&'static str> {
     if is_known_windows_system_hotkey(spec) {
         return Some(if is_en {
-            "This shortcut is already used by a default Windows system shortcut."
+            "Shortcut conflict: Windows uses this combination. You can save it, but it may not work."
         } else {
-            "默认系统快捷方式已在使用此快捷方式。"
+            "快捷键冲突：Windows 已使用此组合键。仍可保存，但可能无法触发。"
         });
     }
 
     unsafe {
         let mods = to_win_modifiers(spec);
         if RegisterHotKey(None, PROBE_HOTKEY_ID, mods, spec.vk).is_ok() {
-            let _ = UnregisterHotKey(None, PROBE_HOTKEY_ID);
+            UnregisterHotKey(None, PROBE_HOTKEY_ID).expect("cannot release shortcut probe");
             None
-        } else if spec.modifiers.win {
-            Some(if is_en {
-                "This shortcut is already used by a default Windows system shortcut."
-            } else {
-                "默认系统快捷方式已在使用此快捷方式。"
-            })
         } else {
             Some(if is_en {
-                "This shortcut is already in use by another application or the system."
+                "Shortcut conflict: Windows or another app has registered this combination."
             } else {
-                "其他应用程序或系统已占用此快捷方式。"
+                "快捷键冲突：系统或其他应用已占用此组合键。仍可保存，但可能无法触发。"
             })
         }
     }
@@ -151,131 +141,87 @@ pub fn is_known_windows_system_hotkey(spec: &HotkeySpec) -> bool {
     false
 }
 
+struct Registration {
+    hotkeys: Vec<(ModuleId, HotkeySpec)>,
+    reply: Sender<Vec<ModuleId>>,
+}
+
 pub struct HotkeyManager {
-    thread_id: u32,
-    pending: Arc<Mutex<Vec<(ModuleId, HotkeySpec)>>>,
-    failed: Arc<Mutex<Vec<ModuleId>>>,
-    sync_tx: Arc<Mutex<Option<crossbeam_channel::Sender<()>>>>,
+    worker: GuiThread<Registration>,
+    failed: Mutex<Vec<ModuleId>>,
 }
 
 impl HotkeyManager {
-    pub fn start(event_tx: Sender<AppEvent>) -> Self {
-        let pending: Arc<Mutex<Vec<(ModuleId, HotkeySpec)>>> = Arc::new(Mutex::new(Vec::new()));
-        let failed: Arc<Mutex<Vec<ModuleId>>> = Arc::new(Mutex::new(Vec::new()));
-        let sync_tx: Arc<Mutex<Option<crossbeam_channel::Sender<()>>>> = Arc::new(Mutex::new(None));
-        let pending_clone = Arc::clone(&pending);
-        let failed_clone = Arc::clone(&failed);
-        let sync_clone = Arc::clone(&sync_tx);
-        let (tid_tx, tid_rx) = crossbeam_channel::bounded(1);
-
-        std::thread::Builder::new()
-            .name("rusttoys-hotkey-loop".into())
-            .spawn(move || unsafe {
-                // Force creation of this thread's message queue before signaling ready.
-                let mut msg = MSG::default();
-                let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
-                let tid = GetCurrentThreadId();
-                let _ = tid_tx.send(tid);
-
-                let mut id_to_module: HashMap<i32, ModuleId> = HashMap::new();
-
-                loop {
-                    let ret = GetMessageW(&mut msg, None, 0, 0);
-                    if ret.0 <= 0 {
-                        break;
-                    }
+    pub fn start(events: Sender<AppEvent>) -> std::io::Result<Self> {
+        let worker = GuiThread::start(
+            "rusttoys-hotkey-loop",
+            message_window,
+            move |hwnd, requests: crossbeam_channel::Receiver<Registration>| {
+                let mut registered = HashMap::new();
+                pump_messages(|msg| unsafe {
                     match msg.message {
                         WM_HOTKEY => {
-                            let hk_id = msg.wParam.0 as i32;
-                            if let Some(&module_id) = id_to_module.get(&hk_id) {
-                                let _ = event_tx.send(AppEvent::HotkeyTriggered(module_id));
+                            if let Some(&module) = registered.get(&(msg.wParam.0 as i32))
+                                && events.send(AppEvent::HotkeyTriggered(module)).is_err()
+                            {
+                                PostQuitMessage(0);
                             }
                         }
-                        WM_RELOAD_HOTKEYS => {
-                            for &hk_id in id_to_module.keys() {
-                                let _ = UnregisterHotKey(None, hk_id);
-                            }
-                            id_to_module.clear();
-                            let mut next_id: i32 = 1;
-
-                            let list = pending_clone.lock().clone();
-                            let mut failed_list = Vec::new();
-                            for (module_id, spec) in list {
-                                let mods = to_win_modifiers(&spec);
-                                if RegisterHotKey(None, next_id, mods, spec.vk).is_ok() {
-                                    id_to_module.insert(next_id, module_id);
-                                    next_id += 1;
-                                } else {
-                                    failed_list.push(module_id);
+                        COMMAND if msg.hwnd == hwnd => {
+                            for request in requests.try_iter() {
+                                for (id, _) in registered.drain() {
+                                    UnregisterHotKey(None, id)
+                                        .expect("failed to unregister hotkey");
                                 }
-                            }
-                            *failed_clone.lock() = failed_list;
-                            if let Some(done) = sync_clone.lock().take() {
-                                let _ = done.send(());
+                                let mut failed = Vec::new();
+                                for (i, (module, spec)) in request.hotkeys.into_iter().enumerate() {
+                                    let id = i as i32 + 1;
+                                    if RegisterHotKey(None, id, to_win_modifiers(&spec), spec.vk)
+                                        .is_ok()
+                                    {
+                                        registered.insert(id, module);
+                                    } else {
+                                        failed.push(module);
+                                    }
+                                }
+                                request
+                                    .reply
+                                    .send(failed)
+                                    .expect("hotkey requester disconnected");
                             }
                         }
+                        STOP if msg.hwnd == hwnd => PostQuitMessage(0),
                         _ => {}
                     }
+                });
+                for id in registered.into_keys() {
+                    unsafe { UnregisterHotKey(None, id) }.expect("failed to release hotkey");
                 }
-
-                for &hk_id in id_to_module.keys() {
-                    let _ = UnregisterHotKey(None, hk_id);
-                }
-            })
-            .expect("failed to spawn hotkey thread");
-
-        let thread_id = tid_rx.recv().unwrap_or(0);
-        Self {
-            thread_id,
-            pending,
-            failed,
-            sync_tx,
-        }
+            },
+        )?;
+        Ok(Self {
+            worker,
+            failed: Mutex::default(),
+        })
     }
 
     pub fn failed_modules(&self) -> Vec<ModuleId> {
         self.failed.lock().clone()
     }
 
-    pub fn update_hotkeys(&self, hotkeys: Vec<(ModuleId, HotkeySpec)>) {
-        *self.pending.lock() = hotkeys;
-        if self.thread_id != 0 {
-            unsafe {
-                let _ = PostThreadMessageW(self.thread_id, WM_RELOAD_HOTKEYS, WPARAM(0), LPARAM(0));
-            }
-        }
-    }
-
-    /// Synchronously updates (or pauses with empty vec) registered hotkeys, waiting until
-    /// Win32 UnregisterHotKey / RegisterHotKey completes on the hotkey thread.
     pub fn update_hotkeys_sync(&self, hotkeys: Vec<(ModuleId, HotkeySpec)>) {
-        let (done_tx, done_rx) = crossbeam_channel::bounded(1);
-        *self.pending.lock() = hotkeys;
-        *self.sync_tx.lock() = Some(done_tx);
-        if self.thread_id != 0 {
-            unsafe {
-                let _ = PostThreadMessageW(self.thread_id, WM_RELOAD_HOTKEYS, WPARAM(0), LPARAM(0));
-            }
-            let _ = done_rx.recv_timeout(std::time::Duration::from_millis(200));
-        }
+        let mut failed = self.failed.lock();
+        let (reply, result) = crossbeam_channel::bounded(1);
+        self.worker.send(Registration { hotkeys, reply });
+        *failed = result
+            .recv()
+            .expect("hotkey worker stopped before registration");
     }
 
     pub fn stop(&self) {
-        if self.thread_id != 0 {
-            unsafe {
-                let _ = PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0));
-            }
-        }
+        self.worker.shutdown();
     }
 }
-
-impl Drop for HotkeyManager {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
-
-// ==================== ON-DEMAND MAIN-THREAD HOTKEY RECORDER ====================
 
 #[derive(Debug, Clone, Copy)]
 pub enum RecorderEvent {
@@ -285,183 +231,223 @@ pub enum RecorderEvent {
     Cancel,
 }
 
-const MOD_BIT_WIN: u8 = 1 << 0;
-const MOD_BIT_CTRL: u8 = 1 << 1;
-const MOD_BIT_ALT: u8 = 1 << 2;
-const MOD_BIT_SHIFT: u8 = 1 << 3;
-
-type RecorderCallback = Box<dyn Fn(RecorderEvent) + Send + 'static>;
-
-static RECORDER_ACTIVE: AtomicBool = AtomicBool::new(false);
-static RECORDER_TARGET_HWND: AtomicIsize = AtomicIsize::new(0);
-static RECORDER_HELD_MODS: AtomicU8 = AtomicU8::new(0);
-static RECORDER_CALLBACK: Mutex<Option<RecorderCallback>> = Mutex::new(None);
-
+// WH_KEYBOARD_LL is called on the installing UI thread.
 thread_local! {
-    static RECORDER_HHOOK: Cell<isize> = const { Cell::new(0) };
+    static RECORDER: RefCell<Option<Recorder>> = const { RefCell::new(None) };
 }
 
-fn vk_to_mod_bit(vk: u32) -> Option<u8> {
-    match vk {
-        0x5B | 0x5C => Some(MOD_BIT_WIN),
-        0xA2 | 0xA3 | 0x11 => Some(MOD_BIT_CTRL),
-        0xA4 | 0xA5 | 0x12 => Some(MOD_BIT_ALT),
-        0xA0 | 0xA1 | 0x10 => Some(MOD_BIT_SHIFT),
-        _ => None,
-    }
+struct Recorder {
+    target: Option<HWND>,
+    hook: Option<HHOOK>,
+    held: Vec<u32>,
+    notify: Box<dyn Fn(RecorderEvent)>,
 }
 
-fn bits_to_modifiers(bits: u8) -> Modifiers {
-    Modifiers::new(
-        (bits & MOD_BIT_WIN) != 0,
-        (bits & MOD_BIT_CTRL) != 0,
-        (bits & MOD_BIT_ALT) != 0,
-        (bits & MOD_BIT_SHIFT) != 0,
-    )
-}
-
-fn is_supported_primary_vk(vk: u32) -> bool {
-    matches!(
-        vk,
-        0x30..=0x39
-            | 0x41..=0x5A
-            | 0x60..=0x69
-            | 0x70..=0x87
-            | 0x20
-            | 0x09
-            | 0x08
-            | 0x2E
-            | 0x2D
-            | 0x24
-            | 0x23
-            | 0x21
-            | 0x22
-            | 0x25..=0x28
-            | 0xBA..=0xC0
-            | 0xDB..=0xDE
-    )
-}
-
-/// Processes a single virtual-key transition (called by either WH_KEYBOARD_LL or winit fallback).
-/// Returns `true` if the key should be consumed/swallowed.
-pub fn feed_recorder_vk(vk: u32, pressed: bool) -> bool {
-    if !RECORDER_ACTIVE.load(Ordering::Relaxed) {
-        return false;
-    }
-
-    if pressed {
-        if let Some(bit) = vk_to_mod_bit(vk) {
-            let prev = RECORDER_HELD_MODS.fetch_or(bit, Ordering::SeqCst);
-            let next = prev | bit;
-            if next != prev
-                && let Some(cb) = RECORDER_CALLBACK.lock().as_ref()
-            {
-                cb(RecorderEvent::Chord {
-                    modifiers: bits_to_modifiers(next),
-                    vk: 0,
-                });
+impl Recorder {
+    fn key(&mut self, vk: u32, down: bool) -> bool {
+        if !matches!(vk, 0x08..=0xFE) || matches!(vk, 0xE7 | 0xFC) {
+            return false;
+        }
+        let modifier = matches!(vk, 0x10..=0x12 | 0x5B | 0x5C | 0xA0..=0xA5);
+        if let Some(index) = self.held.iter().position(|&key| key == vk) {
+            if !down {
+                self.held.swap_remove(index);
             }
             return true;
         }
-
-        let held = RECORDER_HELD_MODS.load(Ordering::SeqCst);
-        let mods = bits_to_modifiers(held);
-
-        if vk == 0x1B && mods.is_empty() {
-            if let Some(cb) = RECORDER_CALLBACK.lock().as_ref() {
-                cb(RecorderEvent::Cancel);
-            }
-            return true;
+        if down {
+            self.held.push(vk);
+        } else if modifier {
+            return false;
         }
-
-        if is_supported_primary_vk(vk) || vk == 0x1B {
-            if let Some(cb) = RECORDER_CALLBACK.lock().as_ref() {
-                cb(RecorderEvent::Chord {
-                    modifiers: mods,
-                    vk,
-                });
-            }
-            return true;
+        let modifiers = Modifiers::new(
+            self.held.iter().any(|key| matches!(key, 0x5B | 0x5C)),
+            self.held
+                .iter()
+                .any(|key| matches!(key, 0x11 | 0xA2 | 0xA3)),
+            self.held
+                .iter()
+                .any(|key| matches!(key, 0x12 | 0xA4 | 0xA5)),
+            self.held
+                .iter()
+                .any(|key| matches!(key, 0x10 | 0xA0 | 0xA1)),
+        );
+        // Shell shortcuts such as Win+Shift+V may deliver only V's key-up
+        // to the focused window. Recover it only for a chord begun here.
+        if !down && modifiers.is_empty() {
+            return false;
         }
-        false
-    } else if let Some(bit) = vk_to_mod_bit(vk) {
-        RECORDER_HELD_MODS.fetch_and(!bit, Ordering::SeqCst);
-        bit == MOD_BIT_WIN || bit == MOD_BIT_ALT
-    } else {
-        false
+        let event = if vk == 0x1B && modifiers.is_empty() {
+            RecorderEvent::Cancel
+        } else {
+            RecorderEvent::Chord {
+                modifiers,
+                vk: if modifier { 0 } else { vk },
+            }
+        };
+        (self.notify)(event);
+        true
     }
 }
 
 unsafe extern "system" fn recorder_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code >= 0 && RECORDER_ACTIVE.load(Ordering::Relaxed) {
-        let target = RECORDER_TARGET_HWND.load(Ordering::Relaxed);
-        let fg = unsafe { GetForegroundWindow() }.0 as isize;
-        let msg = wparam.0 as u32;
-        let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
-        let vk = info.vkCode;
-
-        if target != 0 && fg == target {
-            match msg {
-                WM_KEYDOWN | WM_SYSKEYDOWN => {
-                    if feed_recorder_vk(vk, true) {
-                        return LRESULT(1);
-                    }
-                }
-                WM_KEYUP | WM_SYSKEYUP if feed_recorder_vk(vk, false) => {
-                    return LRESULT(1);
-                }
-                _ => {}
+    if code >= 0 {
+        let foreground = unsafe { GetForegroundWindow() };
+        let key = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+        let down = matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+        let handled = RECORDER.with_borrow_mut(|slot| {
+            let Some(recorder) = slot else {
+                return false;
+            };
+            if recorder.target != Some(foreground) {
+                recorder.held.clear();
+                return false;
             }
-        } else if (msg == WM_KEYUP || msg == WM_SYSKEYUP)
-            && let Some(bit) = vk_to_mod_bit(vk)
-        {
-            RECORDER_HELD_MODS.fetch_and(!bit, Ordering::SeqCst);
+            recorder.key(key.vkCode, down)
+        });
+        if handled {
+            return LRESULT(1);
         }
     }
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
-/// Starts hotkey recording on the current UI thread (pumped directly by winit's Win32 message loop).
-pub fn start_hotkey_recording<F>(target_hwnd: HWND, on_event: F)
-where
-    F: Fn(RecorderEvent) + Send + 'static,
-{
+pub fn start_hotkey_recording(target: Option<HWND>, notify: impl Fn(RecorderEvent) + 'static) {
     stop_hotkey_recording();
-
-    RECORDER_TARGET_HWND.store(target_hwnd.0 as isize, Ordering::SeqCst);
-    RECORDER_HELD_MODS.store(0, Ordering::SeqCst);
-    *RECORDER_CALLBACK.lock() = Some(Box::new(on_event));
-    RECORDER_ACTIVE.store(true, Ordering::SeqCst);
-
-    unsafe {
-        let hmod = GetModuleHandleW(None).ok().map(Into::into);
-        if let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(recorder_hook_proc), hmod, 0) {
-            RECORDER_HHOOK.with(|h| h.set(hook.0 as isize));
-        }
-    }
-}
-
-pub fn clear_recorder_held_mods() {
-    RECORDER_HELD_MODS.store(0, Ordering::SeqCst);
-}
-
-pub fn stop_hotkey_recording() {
-    RECORDER_ACTIVE.store(false, Ordering::SeqCst);
-    RECORDER_HELD_MODS.store(0, Ordering::SeqCst);
-    *RECORDER_CALLBACK.lock() = None;
-    RECORDER_HHOOK.with(|h| {
-        let raw = h.replace(0);
-        if raw != 0 {
-            unsafe {
-                let _ = UnhookWindowsHookEx(HHOOK(raw as *mut core::ffi::c_void));
+    let hook = target.and_then(|_| {
+        let result = unsafe {
+            GetModuleHandleW(None).and_then(|module| {
+                SetWindowsHookExW(
+                    WH_KEYBOARD_LL,
+                    Some(recorder_hook_proc),
+                    Some(module.into()),
+                    0,
+                )
+            })
+        };
+        match result {
+            Ok(hook) => Some(hook),
+            Err(error) => {
+                crate::trace_error("shortcut recorder using window input", error);
+                None
             }
         }
     });
+    RECORDER.set(Some(Recorder {
+        target,
+        hook,
+        held: Vec::with_capacity(5),
+        notify: Box::new(notify),
+    }));
+}
+
+pub fn feed_recorder_scancode(scan: u32, pressed: bool) {
+    RECORDER.with_borrow_mut(|slot| {
+        if let Some(recorder) = slot {
+            let vk = unsafe { MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX) };
+            recorder.key(vk, pressed);
+        }
+    });
+}
+
+pub fn clear_recorder_held_mods() {
+    RECORDER.with_borrow_mut(|slot| {
+        if let Some(recorder) = slot {
+            recorder.held.clear();
+        }
+    });
+}
+
+pub fn stop_hotkey_recording() {
+    if let Some(Recorder {
+        hook: Some(hook), ..
+    }) = RECORDER.take()
+        && let Err(error) = unsafe { UnhookWindowsHookEx(hook) }
+    {
+        crate::trace_error("release shortcut recorder", error);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reserved_shortcut_survives_release_and_auto_repeat() {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let mut recorder = Recorder {
+            target: None,
+            hook: None,
+            held: vec![],
+            notify: Box::new(move |event| tx.send(event).unwrap()),
+        };
+        for (vk, down) in [
+            (0x5B, true),
+            (0xA0, true),
+            (0x56, true),
+            (0xA0, false),
+            (0x56, true),
+            (0x56, false),
+            (0x5B, false),
+        ] {
+            assert!(recorder.key(vk, down));
+        }
+        let events: Vec<_> = rx.try_iter().collect();
+        assert_eq!(events.len(), 3);
+        let RecorderEvent::Chord { modifiers, vk } = events[2] else {
+            panic!("missing chord")
+        };
+        let spec = HotkeySpec::new(modifiers, vk);
+        assert_eq!(spec.display_string(), "Win + Shift + V");
+        assert!(
+            probe_system_hotkey_conflict(&spec, false)
+                .unwrap()
+                .contains("冲突")
+        );
+        assert!(recorder.held.is_empty());
+    }
+
+    #[test]
+    fn captures_missing_primary_key_down_for_shell_shortcut() {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        start_hotkey_recording(None, move |event| tx.send(event).unwrap());
+        for (scan, down) in [
+            (0xE05B, true),
+            (0x2A, true),
+            (0x2F, false),
+            (0x2A, false),
+            (0xE05B, false),
+        ] {
+            feed_recorder_scancode(scan, down);
+        }
+        stop_hotkey_recording();
+        let events: Vec<_> = rx.try_iter().collect();
+        assert_eq!(events.len(), 3);
+        let RecorderEvent::Chord { modifiers, vk } = events[2] else {
+            panic!("missing chord")
+        };
+        assert!(modifiers.win && modifiers.shift);
+        assert_eq!(vk, unsafe { MapVirtualKeyW(0x2F, MAPVK_VSC_TO_VK_EX) });
+    }
+
+    #[test]
+    fn ignores_unpaired_releases_after_losing_focus_and_records_extended_keys() {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        start_hotkey_recording(None, move |event| tx.send(event).unwrap());
+        feed_recorder_scancode(0x1D, true);
+        clear_recorder_held_mods();
+        feed_recorder_scancode(0x2F, false);
+        feed_recorder_scancode(0x1D, true);
+        feed_recorder_scancode(0x1C, true);
+        feed_recorder_scancode(0x1C, false);
+        feed_recorder_scancode(0x1D, false);
+        feed_recorder_scancode(0x01, true);
+        stop_hotkey_recording();
+        let events: Vec<_> = rx.try_iter().collect();
+        assert_eq!(events.len(), 4);
+        assert!(matches!(events[2], RecorderEvent::Chord{modifiers, vk:0x0D} if modifiers.ctrl));
+        assert!(matches!(events[3], RecorderEvent::Cancel));
+    }
 
     #[test]
     fn known_windows_shortcuts_classified_correctly() {

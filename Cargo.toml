@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "MIT"
 
@@ -46,6 +46,12 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.i-slint-core]
+opt-level = 2
+
+[profile.dev.package.resvg]
+opt-level = 2
+
+[profile.dev.package.tiny-skia]
 opt-level = 2
 
 # Screen Ruler converts full monitor frames from BGRA to RGBA.

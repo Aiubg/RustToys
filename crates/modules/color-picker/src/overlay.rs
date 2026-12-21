@@ -1,35 +1,33 @@
 use rusttoys_core::{ColorFormat, RgbColor};
 use rusttoys_winapi::screen::{capture_screen_region_bgra, get_cursor_pos, sample_center_color};
 use rusttoys_winapi::theme::is_system_dark_mode;
+use rusttoys_winapi::{bitmap::Bitmap, show_error};
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER,
-    BLENDFUNCTION, CLIP_DEFAULT_PRECIS, CreateCompatibleDC, CreateDIBSection, CreateFontW,
-    DIB_RGB_COLORS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW,
-    FF_SWISS, FONT_CHARSET, FW_NORMAL, GetDC, OUT_DEFAULT_PRECIS, ReleaseDC, SelectObject,
-    SetBkMode, SetTextColor, TRANSPARENT,
+    AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BLENDFUNCTION, CLIP_DEFAULT_PRECIS,
+    CreateFontW, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, FF_SWISS,
+    FONT_CHARSET, FW_NORMAL, OUT_DEFAULT_PRECIS, SelectObject, SetBkMode, SetTextColor,
+    TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
-    GetSystemMetrics, HHOOK, KBDLLHOOKSTRUCT, KillTimer, MSG, MSLLHOOKSTRUCT, PostThreadMessageW,
+    GetSystemMetrics, KBDLLHOOKSTRUCT, KillTimer, MSG, MSLLHOOKSTRUCT, PostQuitMessage,
     RegisterClassW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
     SW_SHOWNOACTIVATE, SetTimer, SetWindowsHookExW, ShowWindow, TranslateMessage, ULW_ALPHA,
     UnhookWindowsHookEx, UpdateLayeredWindow, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN,
-    WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN, WM_TIMER, WNDCLASSW,
+    WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_TIMER, WNDCLASSW,
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
-use windows::core::PCWSTR;
+use windows::core::{Error, PCWSTR, Result};
 
 const OVERLAY_CLASS: &str = "RustToysColorPickerOverlay";
 const TIMER_ID: usize = 1;
 
-// Logical Screenshot-8 pill dimensions (scaled by window DPI at render time)
 const SHADOW_PAD_LOGICAL: f32 = 14.0;
 const PILL_W_LOGICAL: f32 = 148.0;
 const PILL_H_LOGICAL: f32 = 56.0;
@@ -46,8 +44,6 @@ pub enum PickOutcome {
 }
 
 static PICKER_ACTIVE: AtomicBool = AtomicBool::new(false);
-static PICKER_THREAD_ID: AtomicU32 = AtomicU32::new(0);
-// 0 = Screenshot 8 compact pill; 1..=3 = optional scroll-wheel zoomed pixel grid
 static ZOOM_LEVEL: AtomicI32 = AtomicI32::new(0);
 static OUTCOME_CODE: AtomicI32 = AtomicI32::new(0);
 static PICK_X: AtomicI32 = AtomicI32::new(0);
@@ -130,12 +126,8 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
 }
 
 fn stop_picker_loop() {
-    PICKER_ACTIVE.store(false, Ordering::SeqCst);
-    let tid = PICKER_THREAD_ID.load(Ordering::SeqCst);
-    if tid != 0 {
-        unsafe {
-            let _ = PostThreadMessageW(tid, WM_QUIT, WPARAM(0), LPARAM(0));
-        }
+    unsafe {
+        PostQuitMessage(0);
     }
 }
 
@@ -152,24 +144,30 @@ where
     OUTCOME_CODE.store(0, Ordering::SeqCst);
     ZOOM_LEVEL.store(0, Ordering::SeqCst);
 
-    std::thread::Builder::new()
+    if let Err(error) = std::thread::Builder::new()
         .name("rusttoys-color-picker".into())
         .spawn(move || {
             let outcome = unsafe { run_picker_loop(preview_format, default_open_editor) };
             PICKER_ACTIVE.store(false, Ordering::SeqCst);
-            PICKER_THREAD_ID.store(0, Ordering::SeqCst);
-            on_finish(outcome);
+            match outcome {
+                Ok(result) => on_finish(result),
+                Err(error) => show_error(error),
+            }
         })
-        .ok();
+    {
+        PICKER_ACTIVE.store(false, Ordering::SeqCst);
+        show_error(error);
+    }
 }
 
-unsafe fn run_picker_loop(preview_format: ColorFormat, default_open_editor: bool) -> PickOutcome {
+unsafe fn run_picker_loop(
+    preview_format: ColorFormat,
+    default_open_editor: bool,
+) -> Result<PickOutcome> {
     unsafe {
-        let tid = GetCurrentThreadId();
-        PICKER_THREAD_ID.store(tid, Ordering::SeqCst);
         let dark = is_system_dark_mode();
 
-        let hinst = GetModuleHandleW(None).unwrap_or_default();
+        let hinst = GetModuleHandleW(None)?;
         let class_w = to_wide(OVERLAY_CLASS);
         let wc = WNDCLASSW {
             lpfnWndProc: Some(overlay_wnd_proc),
@@ -179,7 +177,7 @@ unsafe fn run_picker_loop(preview_format: ColorFormat, default_open_editor: bool
         };
         let _ = RegisterClassW(&wc);
 
-        let Ok(hwnd) = CreateWindowExW(
+        let hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
             PCWSTR(class_w.as_ptr()),
             PCWSTR::null(),
@@ -192,53 +190,62 @@ unsafe fn run_picker_loop(preview_format: ColorFormat, default_open_editor: bool
             None,
             Some(hinst.into()),
             None,
-        ) else {
-            return PickOutcome::Cancelled;
-        };
+        )?;
+        let result = pick(hwnd, preview_format, dark);
+        let destroyed = DestroyWindow(hwnd);
+        let last_color = result?;
+        destroyed?;
+        let pos = (PICK_X.load(Ordering::SeqCst), PICK_Y.load(Ordering::SeqCst));
+        let code = OUTCOME_CODE.load(Ordering::SeqCst);
+        if code == 0 {
+            return Ok(PickOutcome::Cancelled);
+        }
+        Ok(PickOutcome::Picked {
+            color: last_color,
+            open_editor: code == 1 && default_open_editor,
+            cursor_pos: pos,
+        })
+    }
+}
 
-        let mouse_hook: HHOOK =
-            SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), None, 0).unwrap_or_default();
-        let kbd_hook: HHOOK = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook_proc), None, 0)
-            .unwrap_or_default();
+fn pick(hwnd: HWND, format: ColorFormat, dark: bool) -> Result<RgbColor> {
+    unsafe {
+        let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), None, 0)?;
+        let keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook_proc), None, 0)
+            .inspect_err(|_| {
+                let _ = UnhookWindowsHookEx(mouse);
+            })?;
+        let result = pump_picker(hwnd, format, dark);
+        let release_keyboard = UnhookWindowsHookEx(keyboard);
+        let release_mouse = UnhookWindowsHookEx(mouse);
+        let color = result?;
+        release_keyboard?;
+        release_mouse?;
+        Ok(color)
+    }
+}
 
-        SetTimer(Some(hwnd), TIMER_ID, 15, None);
-
-        let mut last_color = render_frame(hwnd, preview_format, dark);
+fn pump_picker(hwnd: HWND, format: ColorFormat, dark: bool) -> Result<RgbColor> {
+    unsafe {
+        if SetTimer(Some(hwnd), TIMER_ID, 15, None) == 0 {
+            return Err(Error::from_thread());
+        }
+        let mut color = render_frame(hwnd, format, dark)?;
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-
         let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
-            if msg.message == WM_TIMER {
-                last_color = render_frame(hwnd, preview_format, dark);
-            } else {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
+        loop {
+            match GetMessageW(&mut msg, None, 0, 0).0 {
+                -1 => return Err(Error::from_thread()),
+                0 => break,
+                _ if msg.message == WM_TIMER => color = render_frame(hwnd, format, dark)?,
+                _ => {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
             }
         }
-
-        let _ = KillTimer(Some(hwnd), TIMER_ID);
-        if !mouse_hook.is_invalid() {
-            let _ = UnhookWindowsHookEx(mouse_hook);
-        }
-        if !kbd_hook.is_invalid() {
-            let _ = UnhookWindowsHookEx(kbd_hook);
-        }
-        let _ = DestroyWindow(hwnd);
-
-        let pos = (PICK_X.load(Ordering::SeqCst), PICK_Y.load(Ordering::SeqCst));
-        match OUTCOME_CODE.load(Ordering::SeqCst) {
-            1 => PickOutcome::Picked {
-                color: last_color,
-                open_editor: default_open_editor,
-                cursor_pos: pos,
-            },
-            2 => PickOutcome::Picked {
-                color: last_color,
-                open_editor: false,
-                cursor_pos: pos,
-            },
-            _ => PickOutcome::Cancelled,
-        }
+        KillTimer(Some(hwnd), TIMER_ID)?;
+        Ok(color)
     }
 }
 
@@ -268,11 +275,11 @@ fn premul_f32(r: f32, g: f32, b: f32, a: f32) -> u32 {
     (au << 24) | (pr << 16) | (pg << 8) | pb
 }
 
-unsafe fn render_frame(hwnd: HWND, preview_format: ColorFormat, dark: bool) -> RgbColor {
-    let (cx, cy) = get_cursor_pos();
-    let zoom = ZOOM_LEVEL.load(Ordering::Relaxed).clamp(0, 3) as usize;
+unsafe fn render_frame(hwnd: HWND, preview_format: ColorFormat, dark: bool) -> Result<RgbColor> {
+    let (cx, cy) = get_cursor_pos()?;
+    let zoom = ZOOM_LEVEL.load(Ordering::Relaxed) as usize;
     let grid = ZOOM_GRIDS[zoom];
-    let samples = capture_screen_region_bgra(cx, cy, grid, grid);
+    let samples = capture_screen_region_bgra(cx, cy, grid, grid)?;
     let center_color = sample_center_color(&samples, grid, grid);
 
     let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32;
@@ -312,149 +319,118 @@ unsafe fn render_frame(hwnd: HWND, preview_format: ColorFormat, dark: bool) -> R
     }
 
     unsafe {
-        let screen_dc = GetDC(None);
-        if screen_dc.is_invalid() {
-            return center_color;
-        }
-        let mem_dc = CreateCompatibleDC(Some(screen_dc));
-        if mem_dc.is_invalid() {
-            ReleaseDC(None, screen_dc);
-            return center_color;
-        }
-
-        let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: total_w,
-                biHeight: -total_h,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
+        let sz = SIZE {
+            cx: total_w,
+            cy: total_h,
         };
+        let mut dib = Bitmap::new(sz)?;
+        let mem_dc = dib.dc();
+        draw_pill_surface(
+            dib.pixels(),
+            total_w,
+            total_h,
+            card_w,
+            card_h,
+            pill_h,
+            mag_extra_h,
+            shadow_pad,
+            scale,
+            center_color,
+            dark,
+            if zoom > 0 {
+                Some((&samples, grid))
+            } else {
+                None
+            },
+        );
 
-        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
-        if let Ok(hbmp) = CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
-            let old = SelectObject(mem_dc, hbmp.into());
-            if !bits.is_null() {
-                let pixels =
-                    std::slice::from_raw_parts_mut(bits as *mut u32, (total_w * total_h) as usize);
-                draw_pill_surface(
-                    pixels,
-                    total_w,
-                    total_h,
-                    card_w,
-                    card_h,
-                    pill_h,
-                    mag_extra_h,
-                    shadow_pad,
-                    scale,
-                    center_color,
-                    dark,
-                    if zoom > 0 {
-                        Some((&samples, grid))
-                    } else {
-                        None
-                    },
-                );
+        // Clean grayscale anti-aliased Segoe UI text (no ClearType RGB fringing on layered alpha DIB)
+        let font_name = to_wide("Segoe UI");
+        let font_px = -(18.5 * scale).round() as i32;
+        let font = CreateFontW(
+            font_px,
+            0,
+            0,
+            0,
+            FW_NORMAL.0 as i32,
+            0,
+            0,
+            0,
+            FONT_CHARSET(0),
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            ANTIALIASED_QUALITY,
+            FF_SWISS.0 as u32,
+            PCWSTR(font_name.as_ptr()),
+        );
+        let old_font = SelectObject(mem_dc, font.into());
+        SetBkMode(mem_dc, TRANSPARENT);
+        SetTextColor(
+            mem_dc,
+            if dark {
+                COLORREF(0x00F3F3F3)
+            } else {
+                COLORREF(0x001E1E1E)
+            },
+        );
 
-                // Clean grayscale anti-aliased Segoe UI text (no ClearType RGB fringing on layered alpha DIB)
-                let font_name = to_wide("Segoe UI");
-                let font_px = -(18.5 * scale).round() as i32;
-                let font = CreateFontW(
-                    font_px,
-                    0,
-                    0,
-                    0,
-                    FW_NORMAL.0 as i32,
-                    0,
-                    0,
-                    0,
-                    FONT_CHARSET(0),
-                    OUT_DEFAULT_PRECIS,
-                    CLIP_DEFAULT_PRECIS,
-                    ANTIALIASED_QUALITY,
-                    FF_SWISS.0 as u32,
-                    PCWSTR(font_name.as_ptr()),
-                );
-                let old_font = SelectObject(mem_dc, font.into());
-                SetBkMode(mem_dc, TRANSPARENT);
-                SetTextColor(
-                    mem_dc,
-                    if dark {
-                        COLORREF(0x00F3F3F3)
-                    } else {
-                        COLORREF(0x001E1E1E)
-                    },
-                );
+        let text_top = shadow_pad + if zoom > 0 { mag_extra_h } else { 0 };
+        let text_left = shadow_pad + (56.0 * scale).round() as i32;
+        let text_right = shadow_pad + card_w - (10.0 * scale).round() as i32;
+        let mut label_w = to_wide(&label);
+        let mut text_rect = RECT {
+            left: text_left,
+            top: text_top,
+            right: text_right,
+            bottom: text_top + pill_h,
+        };
+        DrawTextW(
+            mem_dc,
+            &mut label_w[..label.encode_utf16().count()],
+            &mut text_rect,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+        );
 
-                let text_top = shadow_pad + if zoom > 0 { mag_extra_h } else { 0 };
-                let text_left = shadow_pad + (56.0 * scale).round() as i32;
-                let text_right = shadow_pad + card_w - (10.0 * scale).round() as i32;
-                let mut label_w = to_wide(&label);
-                let mut text_rect = RECT {
-                    left: text_left,
-                    top: text_top,
-                    right: text_right,
-                    bottom: text_top + pill_h,
-                };
-                DrawTextW(
-                    mem_dc,
-                    &mut label_w[..label.encode_utf16().count()],
-                    &mut text_rect,
-                    DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-                );
+        SelectObject(mem_dc, old_font);
+        let _ = DeleteObject(font.into());
 
-                SelectObject(mem_dc, old_font);
-                let _ = DeleteObject(font.into());
-
-                // Restore full opaque alpha inside the inner pill area where GDI cleared alpha
-                restore_pill_text_alpha(
-                    pixels,
-                    total_w,
-                    text_left - 2,
-                    text_right,
-                    text_top,
-                    pill_h,
-                    scale,
-                );
-            }
-
-            let pt_dst = POINT { x: dst_x, y: dst_y };
-            let sz = SIZE {
-                cx: total_w,
-                cy: total_h,
-            };
-            let pt_src = POINT { x: 0, y: 0 };
-            let blend = BLENDFUNCTION {
-                BlendOp: AC_SRC_OVER as u8,
-                BlendFlags: 0,
-                SourceConstantAlpha: 255,
-                AlphaFormat: AC_SRC_ALPHA as u8,
-            };
-            let _ = UpdateLayeredWindow(
-                hwnd,
-                Some(screen_dc),
-                Some(&pt_dst),
-                Some(&sz),
-                Some(mem_dc),
-                Some(&pt_src),
-                COLORREF(0),
-                Some(&blend),
-                ULW_ALPHA,
-            );
-
-            SelectObject(mem_dc, old);
-            let _ = DeleteObject(hbmp.into());
+        // Restore full opaque alpha inside the inner pill area where GDI cleared alpha
+        if !windows::Win32::Graphics::Gdi::GdiFlush().as_bool() {
+            return Err(Error::new(
+                windows::Win32::Foundation::E_FAIL,
+                "GdiFlush failed",
+            ));
         }
-
-        let _ = DeleteDC(mem_dc);
-        ReleaseDC(None, screen_dc);
+        restore_pill_text_alpha(
+            dib.pixels(),
+            total_w,
+            text_left - 2,
+            text_right,
+            text_top,
+            pill_h,
+            scale,
+        );
+        let pt_dst = POINT { x: dst_x, y: dst_y };
+        let pt_src = POINT { x: 0, y: 0 };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        UpdateLayeredWindow(
+            hwnd,
+            None,
+            Some(&pt_dst),
+            Some(&sz),
+            Some(mem_dc),
+            Some(&pt_src),
+            COLORREF(0),
+            Some(&blend),
+            ULW_ALPHA,
+        )?;
     }
-
-    center_color
+    Ok(center_color)
 }
 
 #[allow(clippy::too_many_arguments)]

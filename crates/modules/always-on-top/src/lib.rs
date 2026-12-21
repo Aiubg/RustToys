@@ -18,13 +18,13 @@ pub struct AlwaysOnTopModule {
 }
 
 impl AlwaysOnTopModule {
-    pub fn new(initial: AlwaysOnTopSettings) -> Self {
+    pub fn new(initial: AlwaysOnTopSettings) -> std::io::Result<Self> {
         let style = Self::build_style(&initial);
-        let border_manager = BorderManager::start(style);
-        Self {
+        let border_manager = BorderManager::start(style)?;
+        Ok(Self {
             settings: RwLock::new(initial),
             border_manager,
-        }
+        })
     }
 
     fn build_style(s: &AlwaysOnTopSettings) -> BorderStyle {
@@ -125,7 +125,6 @@ impl PowerModule for AlwaysOnTopModule {
     }
 
     fn shutdown(&self) {
-        self.border_manager.unpin_all();
         self.border_manager.shutdown();
     }
 }

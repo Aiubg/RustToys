@@ -22,8 +22,15 @@ SOFTWARE.
 
 ---
 
-crates/ui/assets/modules/screen_ruler.png from Microsoft PowerToys
-https://github.com/microsoft/PowerToys/blob/main/src/settings-ui/Settings.UI/Assets/Settings/Modules/ScreenRuler.png
+Ruler toolbar vector paths in crates/ui/ui/ruler.slint from Microsoft PowerToys
+https://github.com/microsoft/PowerToys/blob/8aa24f6ae3efb18decac730003f4dd93c810cf7d/src/modules/MeasureTool/MeasureToolUI/MeasureToolXAML/MainWindow.xaml
+
+Windows key path in crates/ui/ui/icons.slint from Microsoft PowerToys
+https://github.com/microsoft/PowerToys/blob/8aa24f6ae3efb18decac730003f4dd93c810cf7d/src/common/Common.UI.Controls/Controls/KeyVisual/KeyCharPresenter.xaml
+
+PNG icons and module illustrations in crates/ui/assets/icons and
+crates/ui/assets/modules from Microsoft PowerToys
+https://github.com/microsoft/PowerToys/tree/8aa24f6ae3efb18decac730003f4dd93c810cf7d/src/settings-ui/Settings.UI/Assets/Settings
 
 The MIT License
 

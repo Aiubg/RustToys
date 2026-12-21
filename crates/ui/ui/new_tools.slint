@@ -1,0 +1,701 @@
+import { TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { I18n } from "i18n.slint";
+import { Glyphs, FluentIcon } from "icons.slint";
+import {
+    ToolHeader, EnableModuleCard, DisabledSection, SectionTitle, SettingsCard,
+    ShortcutSettingCard, SettingsExpander, ColorSwatchButton, FluentComboBox,
+    FluentToggle, FluentSlider, FluentCheckBox
+} from "components.slint";
+
+component ValueSlider inherits HorizontalLayout {
+    in property <int> minimum: 0;
+    in property <int> maximum: 100;
+    in property <int> step: 1;
+    in-out property <int> value;
+    callback edited();
+
+    spacing: 8px;
+    FluentSlider {
+        horizontal-stretch: 1;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        step: root.step;
+        value <=> root.value;
+        changed => { root.edited(); }
+    }
+    Text {
+        width: 36px;
+        text: root.value;
+        color: Theme.text-secondary;
+        font-size: Theme.body;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+export component AwakeSettings inherits VerticalLayout {
+    in-out property <bool> enabled;
+    in-out property <int> mode;
+    in-out property <bool> keep-screen-on;
+    in-out property <int> hours;
+    in-out property <int> minutes;
+    callback save();
+
+    spacing: 4px;
+    ToolHeader {
+        illustration: @image-url("../assets/modules/awake.png");
+        description: I18n.awake-hero-desc;
+    }
+    EnableModuleCard {
+        icon: @image-url("../assets/icons/awake.png");
+        label: I18n.awake-enable-label;
+        checked <=> root.enabled;
+        toggled => { root.save(); }
+    }
+    DisabledSection {
+        enabled: root.enabled;
+        SectionTitle { text: I18n.awake-behavior; }
+        SettingsCard {
+            glyph: Glyphs.lightning;
+            title: I18n.awake-mode;
+            FluentComboBox {
+                y: (parent.height - self.height) / 2;
+                width: I18n.en ? 244px : 196px;
+                enabled: root.enabled;
+                options: I18n.awake-mode-options;
+                current-index: root.mode;
+                selected(i) => { root.mode = i; root.save(); }
+            }
+        }
+        if root.mode == 2: SettingsCard {
+            glyph: Glyphs.clock;
+            title: I18n.awake-hours;
+            ValueSlider {
+                width: root.width < 540px ? 224px : 284px;
+                maximum: 24;
+                value <=> root.hours;
+                edited => { root.save(); }
+            }
+        }
+        if root.mode == 2: SettingsCard {
+            glyph: Glyphs.clock;
+            title: I18n.awake-minutes;
+            ValueSlider {
+                width: root.width < 540px ? 224px : 284px;
+                maximum: 55;
+                step: 5;
+                value <=> root.minutes;
+                edited => { root.save(); }
+            }
+        }
+        SettingsCard {
+            glyph: Glyphs.screen;
+            title: I18n.awake-keep-screen-on;
+            FluentToggle {
+                y: (parent.height - self.height) / 2;
+                enabled: root.enabled;
+                checked <=> root.keep-screen-on;
+                show-label: true;
+                toggled => { root.save(); }
+            }
+        }
+    }
+}
+
+export component CropAndLockSettings inherits VerticalLayout {
+    in-out property <bool> enabled;
+    in property <[string]> keys;
+    callback shortcut();
+    callback save();
+
+    spacing: 4px;
+    ToolHeader {
+        illustration: @image-url("../assets/modules/crop_and_lock.png");
+        description: I18n.crop-hero-desc;
+    }
+    EnableModuleCard {
+        icon: @image-url("../assets/icons/crop_and_lock.png");
+        label: I18n.crop-enable-label;
+        checked <=> root.enabled;
+        toggled => { root.save(); }
+    }
+    DisabledSection {
+        enabled: root.enabled;
+        SectionTitle { text: I18n.sec-activation; }
+        ShortcutSettingCard {
+            description: I18n.crop-hk-desc;
+            module-enabled: root.enabled;
+            keys: root.keys;
+            clicked => { root.shortcut(); }
+        }
+    }
+}
+
+component MouseSection inherits VerticalLayout {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> description;
+    in property <string> label;
+    in-out property <bool> enabled;
+    callback toggled();
+
+    spacing: 4px;
+    VerticalLayout {
+        padding-bottom: 4px;
+        SectionTitle { text: root.title; }
+        Text {
+            text: root.description;
+            color: Theme.text-secondary;
+            font-size: Theme.caption;
+            wrap: word-wrap;
+        }
+    }
+    EnableModuleCard {
+        icon: root.icon;
+        label: root.label;
+        checked <=> root.enabled;
+        toggled => { root.toggled(); }
+    }
+    DisabledSection {
+        enabled: root.enabled;
+        @children
+    }
+}
+
+component MouseRow inherits VerticalLayout {
+    in property <string> label;
+    in property <bool> narrow;
+    Rectangle { height: 1px; background: Theme.border-subtle; }
+    HorizontalLayout {
+        padding-left: root.narrow ? 16px : 58px;
+        padding-right: root.narrow ? 16px : 44px;
+        padding-top: 9px;
+        padding-bottom: 10px;
+        spacing: 12px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            color: Theme.text-primary;
+            font-size: Theme.body;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+        @children
+    }
+}
+
+component MouseColorRow inherits MouseRow {
+    in property <color> swatch;
+    callback pick(length, length);
+    ColorSwatchButton {
+        swatch-color: root.swatch;
+        label: root.label;
+        clicked(x, y) => { root.pick(x, y); }
+    }
+}
+
+component MouseNumberRow inherits MouseRow {
+    in property <int> minimum: 0;
+    in property <int> maximum: 5000;
+    in property <int> step: 1;
+    in-out property <int> value;
+    callback edited();
+
+    function commit(direction: int) {
+        if (!input.text.is-float()) {
+            input.text = root.value;
+            return;
+        }
+        let next = clamp(round(input.text.to-float()) + direction * root.step, root.minimum, root.maximum);
+        if (root.value != next) {
+            root.value = next;
+            root.edited();
+        }
+        input.text = root.value;
+    }
+    changed value => { if (!input.has-focus) { input.text = root.value; } }
+    Rectangle {
+        width: root.narrow ? 156px : 240px;
+        height: 32px;
+        background: Theme.bg-input;
+        border-color: Theme.border-card;
+        border-width: 1px;
+        border-radius: Theme.radius-control;
+        Rectangle {
+            x: 2px;
+            width: parent.width - 4px;
+            height: input.has-focus ? 2px : 1px;
+            y: parent.height - self.height;
+            background: input.has-focus ? Theme.accent : Theme.border-input-bottom;
+        }
+        input := TextInput {
+            x: 12px;
+            width: parent.width - 44px;
+            height: parent.height;
+            vertical-alignment: center;
+            input-type: number;
+            accessible-label: root.label;
+            single-line: true;
+            font-size: Theme.body;
+            color: Theme.text-primary;
+            text: root.value;
+            accepted => { root.commit(0); }
+            changed has-focus => {
+                if (!self.has-focus) { root.commit(0); }
+            }
+        }
+        for direction[i] in [1, -1]: Rectangle {
+            x: parent.width - 30px;
+            y: 1px + i * 15px;
+            width: 28px;
+            height: 15px;
+            border-radius: 3px;
+            background: btn.pressed ? Theme.bg-nav-pressed : btn.has-hover ? Theme.bg-nav-hover : transparent;
+            FluentIcon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                icon-size: 10px;
+                icon-color: Theme.text-secondary;
+                glyph: direction > 0 ? Glyphs.chevron-up : Glyphs.chevron-down;
+            }
+            btn := TouchArea {
+                accessible-role: button;
+                accessible-label: direction > 0 ? "+" : "−";
+                clicked => { root.commit(direction); }
+            }
+        }
+    }
+}
+
+component MouseSliderRow inherits MouseRow {
+    in property <int> minimum: 0;
+    in property <int> maximum: 100;
+    in property <int> step: 1;
+    in-out property <int> value;
+    callback edited();
+    ValueSlider {
+        width: root.narrow ? 224px : 284px;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        step: root.step;
+        value <=> root.value;
+        edited => { root.edited(); }
+    }
+}
+
+export component MouseUtilitiesSettings inherits VerticalLayout {
+    public pure function section-offset(section: int) -> length {
+        return section == 3 ? crosshairs.y : section == 2 ? highlighter.y : finder.y;
+    }
+
+    in-out property <bool> fmm-enabled;
+    in-out property <int> fmm-activation;
+    in-out property <int> fmm-radius;
+    in-out property <int> fmm-opacity;
+    in property <color> fmm-bg-color;
+    in property <color> fmm-spot-color;
+    in-out property <string> fmm-excluded-text;
+
+    in-out property <bool> hl-enabled;
+    in property <[string]> hl-keys;
+    in property <color> hl-left-color;
+    in property <color> hl-right-color;
+    in-out property <int> hl-mode;
+    in property <color> hl-always-color;
+    in-out property <int> hl-always-opacity;
+    in-out property <int> hl-delay;
+    in-out property <int> ripple-size;
+    in-out property <int> ripple-intensity;
+    in-out property <int> ripple-duration;
+    in-out property <bool> ripple-drag;
+    in-out property <bool> ripple-pulse;
+    in-out property <int> hl-radius;
+    in-out property <int> hl-opacity;
+    in-out property <int> hl-fade-ms;
+
+    in-out property <bool> ch-enabled;
+    in property <[string]> ch-keys;
+    in property <color> ch-color;
+    in property <color> ch-border-color;
+    in-out property <int> ch-opacity;
+    in-out property <int> ch-thickness;
+    in-out property <int> ch-center-radius;
+
+    in property <bool> narrow: false;
+    callback save();
+    callback edit-hotkey(int);
+    callback pick-color(int, length, length);
+
+    spacing: 4px;
+    ToolHeader {
+        illustration: @image-url("../assets/modules/mouse_utilities.png");
+        description: I18n.mouse-hero-desc;
+    }
+    finder := MouseSection {
+        icon: @image-url("../assets/icons/find_my_mouse.png");
+        title: I18n.mod-find-my-mouse;
+        description: I18n.fmm-desc;
+        label: I18n.fmm-enable-label;
+        enabled <=> root.fmm-enabled;
+        toggled => { root.save(); }
+        SettingsCard {
+            glyph: Glyphs.mouse;
+            title: I18n.fmm-activation;
+            FluentComboBox {
+                y: (parent.height - self.height) / 2;
+                enabled: root.fmm-enabled;
+                options: I18n.fmm-activation-options;
+                current-index: root.fmm-activation;
+                selected(i) => { root.fmm-activation = i; root.save(); }
+            }
+        }
+        SettingsExpander {
+            expanded: false;
+            glyph: Glyphs.border-frame;
+            title: I18n.gen-sec-appearance;
+            MouseSliderRow {
+                narrow: root.narrow;
+                label: I18n.fmm-radius;
+                minimum: 10;
+                maximum: 500;
+                value <=> root.fmm-radius;
+                edited => { root.save(); }
+            }
+            MouseSliderRow {
+                narrow: root.narrow;
+                label: I18n.fmm-opacity;
+                value <=> root.fmm-opacity;
+                edited => { root.save(); }
+            }
+            MouseColorRow {
+                narrow: root.narrow;
+                label: I18n.fmm-bg-color;
+                swatch: root.fmm-bg-color;
+                pick(x, y) => { root.pick-color(2, x, y); }
+            }
+            MouseColorRow {
+                narrow: root.narrow;
+                label: I18n.fmm-spot-color;
+                swatch: root.fmm-spot-color;
+                pick(x, y) => { root.pick-color(3, x, y); }
+            }
+            Rectangle { height: 1px; background: Theme.border-subtle; }
+            VerticalLayout {
+                padding-left: root.narrow ? 16px : 52px;
+                padding-right: root.narrow ? 16px : 44px;
+                padding-top: 12px;
+                padding-bottom: 16px;
+                spacing: 8px;
+                Text {
+                    text: I18n.fmm-excluded;
+                    color: Theme.text-primary;
+                    font-size: Theme.body;
+                    wrap: word-wrap;
+                }
+                TextEdit {
+                    height: 92px;
+                    enabled: root.fmm-enabled;
+                    placeholder-text: I18n.aot-excluded-placeholder;
+                    text <=> root.fmm-excluded-text;
+                    edited => { root.save(); }
+                }
+            }
+        }
+    }
+    highlighter := MouseSection {
+        icon: @image-url("../assets/icons/mouse_highlighter.png");
+        title: I18n.mod-mouse-highlighter;
+        description: I18n.hl-desc;
+        label: I18n.hl-enable-label;
+        enabled <=> root.hl-enabled;
+        toggled => { root.save(); }
+        ShortcutSettingCard {
+            description: I18n.hl-hk-desc;
+            module-enabled: root.hl-enabled;
+            keys: root.hl-keys;
+            clicked => { root.edit-hotkey(5); }
+        }
+        SettingsExpander {
+            expanded: false;
+            glyph: Glyphs.color;
+            title: I18n.hl-mode-title;
+            description: root.narrow ? "" : I18n.hl-mode-desc;
+            header-options: I18n.hl-modes;
+            header-width: root.narrow ? 156px : 240px;
+            header-index: root.hl-mode;
+            header-control-enabled: root.hl-enabled;
+            header-selected(i) => { root.hl-mode = i; root.save(); }
+
+            if root.hl-mode != 0: MouseColorRow {
+                narrow: root.narrow;
+                label: I18n.hl-left-color;
+                swatch: root.hl-left-color;
+                pick(x, y) => { root.pick-color(4, x, y); }
+            }
+            if root.hl-mode != 0: MouseColorRow {
+                narrow: root.narrow;
+                label: I18n.hl-right-color;
+                swatch: root.hl-right-color;
+                pick(x, y) => { root.pick-color(5, x, y); }
+            }
+            if root.hl-mode != 2: MouseColorRow {
+                narrow: root.narrow;
+                label: root.hl-mode == 0 ? I18n.hl-overlay : I18n.hl-always-color;
+                swatch: root.hl-mode == 0 ? root.hl-always-color : root.hl-always-color.with-alpha(root.hl-always-opacity / 100);
+                pick(x, y) => { root.pick-color(8, x, y); }
+            }
+            if root.hl-mode != 2: MouseNumberRow {
+                narrow: root.narrow;
+                label: I18n.hl-radius;
+                minimum: 1;
+                maximum: 100;
+                value <=> root.hl-radius;
+                edited => { root.save(); }
+            }
+            if root.hl-mode != 2: MouseNumberRow {
+                narrow: root.narrow;
+                label: I18n.hl-delay;
+                step: 10;
+                value <=> root.hl-delay;
+                edited => { root.save(); }
+            }
+            if root.hl-mode != 2: MouseNumberRow {
+                narrow: root.narrow;
+                label: I18n.hl-fade-ms;
+                step: 10;
+                value <=> root.hl-fade-ms;
+                edited => { root.save(); }
+            }
+            if root.hl-mode == 1: MouseSliderRow {
+                narrow: root.narrow;
+                label: I18n.hl-always-opacity;
+                value <=> root.hl-always-opacity;
+                edited => { root.save(); }
+            }
+            if root.hl-mode == 2: MouseNumberRow {
+                narrow: root.narrow;
+                label: I18n.ripple-size;
+                minimum: 10;
+                maximum: 300;
+                value <=> root.ripple-size;
+                edited => { root.save(); }
+            }
+            if root.hl-mode == 2: MouseSliderRow {
+                narrow: root.narrow;
+                label: I18n.ripple-intensity;
+                minimum: 15;
+                maximum: 135;
+                step: 5;
+                value <=> root.ripple-intensity;
+                edited => { root.save(); }
+            }
+            if root.hl-mode == 2: MouseNumberRow {
+                narrow: root.narrow;
+                label: I18n.ripple-duration;
+                minimum: 60;
+                maximum: 2000;
+                step: 10;
+                value <=> root.ripple-duration;
+                edited => { root.save(); }
+            }
+            if root.hl-mode == 2: MouseRow {
+                narrow: root.narrow;
+                label: I18n.ripple-drag;
+                FluentCheckBox {
+                    width: 20px;
+                    checked <=> root.ripple-drag;
+                    toggled => { root.save(); }
+                }
+            }
+            if root.hl-mode == 2: MouseRow {
+                narrow: root.narrow;
+                label: I18n.ripple-pulse;
+                FluentCheckBox {
+                    width: 20px;
+                    checked <=> root.ripple-pulse;
+                    toggled => { root.save(); }
+                }
+            }
+            MouseSliderRow {
+                narrow: root.narrow;
+                label: I18n.aot-opacity;
+                value <=> root.hl-opacity;
+                edited => { root.save(); }
+            }
+        }
+    }
+    crosshairs := MouseSection {
+        icon: @image-url("../assets/icons/mouse_crosshairs.png");
+        title: I18n.mod-mouse-crosshairs;
+        description: I18n.ch-desc;
+        label: I18n.ch-enable-label;
+        enabled <=> root.ch-enabled;
+        toggled => { root.save(); }
+        ShortcutSettingCard {
+            description: I18n.ch-hk-desc;
+            module-enabled: root.ch-enabled;
+            keys: root.ch-keys;
+            clicked => { root.edit-hotkey(6); }
+        }
+        SettingsExpander {
+            expanded: false;
+            glyph: Glyphs.border-frame;
+            title: I18n.mouse-appearance;
+            MouseColorRow {
+                narrow: root.narrow;
+                label: I18n.ch-color;
+                swatch: root.ch-color;
+                pick(x, y) => { root.pick-color(6, x, y); }
+            }
+            MouseColorRow {
+                narrow: root.narrow;
+                label: I18n.ch-border-color;
+                swatch: root.ch-border-color;
+                pick(x, y) => { root.pick-color(7, x, y); }
+            }
+            MouseSliderRow {
+                narrow: root.narrow;
+                label: I18n.aot-opacity;
+                value <=> root.ch-opacity;
+                edited => { root.save(); }
+            }
+            MouseSliderRow {
+                narrow: root.narrow;
+                label: I18n.aot-thickness;
+                minimum: 1;
+                maximum: 20;
+                value <=> root.ch-thickness;
+                edited => { root.save(); }
+            }
+            MouseSliderRow {
+                narrow: root.narrow;
+                label: I18n.ch-center-radius;
+                maximum: 200;
+                value <=> root.ch-center-radius;
+                edited => { root.save(); }
+            }
+        }
+    }
+}
+
+component OverlayPill inherits Rectangle {
+    in property <string> label;
+    width: caption.preferred-width + 28px;
+    height: 32px;
+    border-radius: 16px;
+    background: Theme.bg-flyout;
+    border-width: 1px;
+    border-color: Theme.border-card;
+    drop-shadow-blur: 10px;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-color: #00000030;
+    caption := Text {
+        text: root.label;
+        font-size: Theme.body;
+        color: Theme.text-primary;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component CropOverlayWindow inherits Window {
+    title: I18n.mod-crop;
+    icon: @image-url("../assets/icons/crop_and_lock.png");
+    no-frame: true;
+    always-on-top: true;
+    background: #000000;
+    default-font-family: Theme.font;
+    default-font-weight: Theme.body-weight;
+
+    in property <image> desktop;
+    in property <length> target-x;
+    in property <length> target-y;
+    in property <length> target-w;
+    in property <length> target-h;
+    in property <bool> dragging: false;
+    in property <length> sel-x;
+    in property <length> sel-y;
+    in property <length> sel-w;
+    in property <length> sel-h;
+    in property <string> sel-label: "";
+    callback pointer(int, length, length);
+
+    Image {
+        source: root.desktop;
+        width: parent.width;
+        height: parent.height;
+        image-fit: fill;
+        image-rendering: pixelated;
+    }
+
+    // Clip the four dimmed strips to this monitor when a window spans displays.
+    private property <length> x1: clamp(root.target-x, 0px, root.width);
+    private property <length> y1: clamp(root.target-y, 0px, root.height);
+    private property <length> x2: clamp(root.target-x + root.target-w, root.x1, root.width);
+    private property <length> y2: clamp(root.target-y + root.target-h, root.y1, root.height);
+    Rectangle {
+        x: 0px; y: 0px; width: root.width; height: root.y1;
+        background: #00000066;
+    }
+    Rectangle {
+        x: 0px; y: root.y2; width: root.width; height: root.height - root.y2;
+        background: #00000066;
+    }
+    Rectangle {
+        x: 0px; y: root.y1; width: root.x1; height: root.y2 - root.y1;
+        background: #00000066;
+    }
+    Rectangle {
+        x: root.x2; y: root.y1; width: root.width - root.x2; height: root.y2 - root.y1;
+        background: #00000066;
+    }
+    Rectangle {
+        x: root.target-x;
+        y: root.target-y;
+        width: root.target-w;
+        height: root.target-h;
+        border-width: 1px;
+        border-color: Theme.accent;
+    }
+    OverlayPill {
+        x: (root.width - self.width) / 2;
+        y: 16px;
+        label: I18n.crop-overlay-hint;
+    }
+    if root.dragging: Rectangle {
+        x: root.sel-x;
+        y: root.sel-y;
+        width: root.sel-w;
+        height: root.sel-h;
+        border-width: 2px;
+        border-color: Theme.accent;
+        background: Theme.accent.with-alpha(0.12);
+    }
+    if root.dragging && root.sel-label != "": OverlayPill {
+        x: clamp(root.sel-x + (root.sel-w - self.width) / 2, 8px, root.width - self.width - 8px);
+        y: root.sel-y + root.sel-h + self.height + 16px <= root.height
+            ? root.sel-y + root.sel-h + 8px : max(8px, root.sel-y - self.height - 8px);
+        label: root.sel-label;
+    }
+
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.pointer(3, surface.mouse-x, surface.mouse-y);
+                return accept;
+            }
+            reject
+        }
+    }
+    surface := TouchArea {
+        mouse-cursor: crosshair;
+        pointer-event(ev) => {
+            if (ev.kind == PointerEventKind.move) { root.pointer(0, self.mouse-x, self.mouse-y); }
+            if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) { root.pointer(1, self.mouse-x, self.mouse-y); }
+            if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.up) { root.pointer(2, self.mouse-x, self.mouse-y); }
+            if (ev.button == PointerEventButton.right && ev.kind == PointerEventKind.down) { root.pointer(3, self.mouse-x, self.mouse-y); }
+        }
+    }
+}

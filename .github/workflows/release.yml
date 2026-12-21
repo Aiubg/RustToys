@@ -32,6 +32,7 @@ jobs:
       - name: Resolve release version metadata
         run: |
           $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+          if ($LASTEXITCODE) { throw "cargo metadata failed" }
           $numeric = ($metadata.packages | Where-Object name -eq 'rust-toys').version
           if ($numeric -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid workspace version: $numeric" }
           $tag = "v$numeric"
@@ -63,9 +64,9 @@ jobs:
       - name: Package Portable ZIP
         run: |
           $distDir = "dist"
-          $stageDir = Join-Path $distDir "portable_stage"
-          Remove-Item -Recurse -Force $stageDir -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+          New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+          $stageDir = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+          New-Item -ItemType Directory -Path $stageDir | Out-Null
 
           Copy-Item "target\release\RustToys.exe" -Destination $stageDir
           Copy-Item "LICENSE" -Destination (Join-Path $stageDir "LICENSE.txt")
@@ -74,9 +75,7 @@ jobs:
           New-Item -ItemType File -Path (Join-Path $stageDir "portable.flag") -Force | Out-Null
 
           $zipPath = Join-Path $distDir "RustToys-$env:TAG_NAME-x64-portable.zip"
-          Remove-Item -Force $zipPath -ErrorAction SilentlyContinue
-          Compress-Archive -Path "$stageDir\*" -DestinationPath $zipPath -CompressionLevel Optimal
-          Remove-Item -Recurse -Force $stageDir
+          Compress-Archive -Path "$stageDir\*" -DestinationPath $zipPath -CompressionLevel Optimal -Force
 
       - name: Package bilingual MSI with WiX 3.14.1
         run: |
@@ -93,14 +92,12 @@ jobs:
         run: |
           $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
           if (-not $iscc) {
-            $defaultIscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-            if (Test-Path $defaultIscc) { $iscc = $defaultIscc }
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           }
-          if (-not $iscc) {
+          if (-not (Test-Path -LiteralPath $iscc)) {
             choco install innosetup -y --no-progress
-            $defaultIscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-            if (-not (Test-Path $defaultIscc)) { throw "Inno Setup 6 ISCC.exe not found after installation" }
-            $iscc = $defaultIscc
+            if ($LASTEXITCODE) { throw "Inno Setup installation failed" }
+            if (-not (Test-Path -LiteralPath $iscc)) { throw "Inno Setup 6 ISCC.exe not found after installation" }
           }
           "ISCC_PATH=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Using Inno Setup compiler at $iscc"
@@ -151,6 +148,7 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
+          if-no-files-found: error
           name: RustToys-${{ env.TAG_NAME }}-windows-x64
           path: |
             dist/RustToys-${{ env.TAG_NAME }}-x64-portable.zip

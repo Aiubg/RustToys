@@ -5,8 +5,11 @@ pub mod module;
 
 pub use color::{ColorFormat, RgbColor};
 pub use config::{
-    AlwaysOnTopSettings, AppConfig, ColorPickerActivation, ColorPickerSettings, GeneralSettings,
-    HotkeySpec, LanguagePreference, Modifiers, ScreenRulerSettings, ThemePreference,
+    AlwaysOnTopSettings, AppConfig, AwakeMode, AwakeSettings, ColorPickerActivation,
+    ColorPickerSettings, CropAndLockSettings, FindMyMouseActivation, GeneralSettings,
+    HighlightMode, HotkeySpec, LanguagePreference, Modifiers, MouseUtilitiesSettings,
+    ScreenRulerSettings, ShortcutGuideHoldAction, ShortcutGuidePosition, ShortcutGuideSettings,
+    ThemePreference,
 };
 pub use events::{AppEvent, ModuleId};
-pub use module::{ModuleMeta, ModuleRegistry, PowerModule};
+pub use module::{ModuleMeta, PowerModule};

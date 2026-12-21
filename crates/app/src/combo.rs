@@ -50,7 +50,8 @@ pub(super) fn show_popup(
     let desired = PhysicalPosition::new(anchor.x - px(dx), anchor.y - px(dy));
     let window = popup.window();
     window.set_position(fit(work, desired, px(width), px(height), margin));
-    if popup.show().is_err() {
+    if let Err(error) = popup.show() {
+        rusttoys_winapi::show_error(error);
         return false;
     }
 

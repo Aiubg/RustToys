@@ -1,56 +1,44 @@
-use std::ffi::OsStr;
-use std::os::windows::ffi::OsStrExt;
-use windows::Win32::Foundation::HANDLE;
+use crate::to_wide;
+use windows::Win32::Foundation::{GlobalFree, HANDLE};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows::core::{Error, Result};
 
 const CF_UNICODETEXT: u32 = 13;
 
-/// Copies UTF-8 text into the Windows clipboard using native Win32 APIs (zero external deps).
-pub fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
-    let wide: Vec<u16> = OsStr::new(text)
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
-    let byte_len = wide.len() * std::mem::size_of::<u16>();
-
+pub fn copy_text_to_clipboard(text: &str) -> Result<()> {
+    let wide = to_wide(text);
     unsafe {
-        let mut opened = false;
-        for _ in 0..5 {
-            if OpenClipboard(None).is_ok() {
-                opened = true;
+        let memory = GlobalAlloc(GMEM_MOVEABLE, size_of_val(wide.as_slice()))?;
+        let ptr = GlobalLock(memory).cast::<u16>();
+        if ptr.is_null() {
+            let error = Error::from_thread();
+            let _ = GlobalFree(Some(memory));
+            return Err(error);
+        }
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
+        // Zero also indicates success when the final lock was released.
+        let _ = GlobalUnlock(memory);
+        let mut opened = OpenClipboard(None);
+        for _ in 0..4 {
+            if opened.is_ok() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(8));
+            opened = OpenClipboard(None);
         }
-        if !opened {
-            return Err("OpenClipboard failed".into());
+        if let Err(error) = opened {
+            let _ = GlobalFree(Some(memory));
+            return Err(error);
         }
-
-        let _ = EmptyClipboard();
-
-        let hmem = match GlobalAlloc(GMEM_MOVEABLE, byte_len) {
-            Ok(h) => h,
-            Err(e) => {
-                let _ = CloseClipboard();
-                return Err(format!("GlobalAlloc failed: {e}"));
-            }
-        };
-
-        let ptr = GlobalLock(hmem) as *mut u16;
-        if ptr.is_null() {
-            let _ = CloseClipboard();
-            return Err("GlobalLock returned null".into());
+        let result =
+            EmptyClipboard().and_then(|_| SetClipboardData(CF_UNICODETEXT, Some(HANDLE(memory.0))));
+        let closed = CloseClipboard();
+        if result.is_err() {
+            let _ = GlobalFree(Some(memory));
         }
-
-        std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
-        let _ = GlobalUnlock(hmem);
-
-        let res = SetClipboardData(CF_UNICODETEXT, Some(HANDLE(hmem.0)));
-        let _ = CloseClipboard();
-        res.map(|_| ())
-            .map_err(|e| format!("SetClipboardData failed: {e}"))
+        result.and(closed)
     }
 }

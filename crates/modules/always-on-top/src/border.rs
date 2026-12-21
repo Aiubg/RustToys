@@ -4,16 +4,13 @@ use rusttoys_winapi::window::{
     get_window_visible_rect, is_window_minimized, is_window_valid, is_window_visible,
     set_window_topmost,
 };
+use rusttoys_winapi::{bitmap::Bitmap, show_error, trace_error};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::sync::{Arc, OnceLock};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
-use windows::Win32::Graphics::Gdi::{
-    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
-    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC,
-    SelectObject,
-};
+use windows::Win32::Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
@@ -55,7 +52,6 @@ struct BorderState {
 }
 
 static GLOBAL_STATE: OnceLock<Arc<Mutex<BorderState>>> = OnceLock::new();
-static GLOBAL_THREAD_ID: OnceLock<u32> = OnceLock::new();
 
 fn to_wide(s: &str) -> Vec<u16> {
     OsStr::new(s)
@@ -136,11 +132,11 @@ unsafe extern "system" fn win_event_callback(
     }
 }
 
-unsafe fn create_border_window() -> Option<HWND> {
+unsafe fn create_border_window() -> windows::core::Result<HWND> {
     unsafe {
-        let hinst = GetModuleHandleW(None).ok()?;
+        let hinst = GetModuleHandleW(None)?;
         let class_w = to_wide(BORDER_CLASS_NAME);
-        let hwnd = CreateWindowExW(
+        CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
             PCWSTR(class_w.as_ptr()),
             PCWSTR::null(),
@@ -154,15 +150,11 @@ unsafe fn create_border_window() -> Option<HWND> {
             Some(hinst.into()),
             None,
         )
-        .ok()?;
-        Some(hwnd)
     }
 }
 
-/// Renders an anti-aliased rounded rectangular border directly into a 32-bit premultiplied BGRA DIB
-/// and commits it via `UpdateLayeredWindow` (zero GPU context, < 1ms per update).
 unsafe fn update_border_visual(overlay: HWND, target: HWND, target_rect: RECT, style: BorderStyle) {
-    let thickness = style.thickness.clamp(1, 20) as i32;
+    let thickness = style.thickness as i32;
     // Overlap the one-pixel DWM outline. Maximized windows have no room outside.
     let maximized = unsafe { windows::Win32::UI::WindowsAndMessaging::IsZoomed(target).as_bool() };
     let pad = if maximized { 0 } else { thickness - 1 };
@@ -185,95 +177,57 @@ unsafe fn update_border_visual(overlay: HWND, target: HWND, target_rect: RECT, s
         0.0
     };
     let t = thickness as f32;
-    let w_f = width as f32;
-    let h_f = height as f32;
-
+    let sz = SIZE {
+        cx: width,
+        cy: height,
+    };
+    let mut bitmap = match Bitmap::new(sz) {
+        Ok(bitmap) => bitmap,
+        Err(error) => return trace_error("border bitmap", error),
+    };
+    render_rounded_border_pixels(
+        bitmap.pixels(),
+        width,
+        height,
+        t,
+        radius,
+        style.color,
+        style.opacity,
+    );
     unsafe {
-        let screen_dc = GetDC(None);
-        if screen_dc.is_invalid() {
-            return;
-        }
-        let mem_dc = CreateCompatibleDC(Some(screen_dc));
-        if mem_dc.is_invalid() {
-            ReleaseDC(None, screen_dc);
-            return;
-        }
-
-        let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: width,
-                biHeight: -height, // top-down
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
+        let pt_dst = POINT { x: left, y: top };
+        let pt_src = POINT { x: 0, y: 0 };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
         };
 
-        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
-        if let Ok(hbmp) = CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
-            let old = SelectObject(mem_dc, hbmp.into());
-            if !bits.is_null() {
-                let buf = std::slice::from_raw_parts_mut(
-                    bits as *mut u32,
-                    (width as usize) * (height as usize),
-                );
-                render_rounded_border_pixels(
-                    buf,
-                    width,
-                    height,
-                    t,
-                    radius,
-                    style.color,
-                    style.opacity.clamp(10, 100),
-                );
-            }
-
-            let pt_dst = POINT { x: left, y: top };
-            let sz = SIZE {
-                cx: width,
-                cy: height,
-            };
-            let pt_src = POINT { x: 0, y: 0 };
-            let blend = BLENDFUNCTION {
-                BlendOp: AC_SRC_OVER as u8,
-                BlendFlags: 0,
-                SourceConstantAlpha: 255,
-                AlphaFormat: AC_SRC_ALPHA as u8,
-            };
-
-            let _ = UpdateLayeredWindow(
-                overlay,
-                Some(screen_dc),
-                Some(&pt_dst),
-                Some(&sz),
-                Some(mem_dc),
-                Some(&pt_src),
-                windows::Win32::Foundation::COLORREF(0),
-                Some(&blend),
-                ULW_ALPHA,
-            );
-            let _ = ShowWindow(overlay, SW_SHOWNOACTIVATE);
-            let _ = SetWindowPos(
-                overlay,
-                Some(HWND_TOPMOST),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-            );
-
-            SelectObject(mem_dc, old);
-            let _ = DeleteObject(hbmp.into());
+        if let Err(error) = UpdateLayeredWindow(
+            overlay,
+            None,
+            Some(&pt_dst),
+            Some(&sz),
+            Some(bitmap.dc()),
+            Some(&pt_src),
+            windows::Win32::Foundation::COLORREF(0),
+            Some(&blend),
+            ULW_ALPHA,
+        ) {
+            return trace_error("update border", error);
         }
-
-        let _ = DeleteDC(mem_dc);
-        ReleaseDC(None, screen_dc);
+        let _ = ShowWindow(overlay, SW_SHOWNOACTIVATE);
+        let _ = SetWindowPos(
+            overlay,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
     }
-    let _ = (w_f, h_f);
 }
 
 #[inline]
@@ -363,70 +317,84 @@ fn premul_bgra(c: RgbColor, a: u32) -> u32 {
 }
 
 pub struct BorderManager {
+    thread_id: u32,
+    handle: Mutex<Option<std::thread::JoinHandle<()>>>,
     cmd_tx: crossbeam_channel::Sender<BorderCmd>,
     state: Arc<Mutex<BorderState>>,
 }
 
 impl BorderManager {
-    pub fn start(initial_style: BorderStyle) -> Self {
+    pub fn start(initial_style: BorderStyle) -> std::io::Result<Self> {
         let state = Arc::new(Mutex::new(BorderState {
             pinned: HashMap::new(),
             style: initial_style,
         }));
-        let _ = GLOBAL_STATE.set(Arc::clone(&state));
+        assert!(
+            GLOBAL_STATE.set(Arc::clone(&state)).is_ok(),
+            "border manager started twice"
+        );
 
         let (cmd_tx, cmd_rx) = crossbeam_channel::unbounded::<BorderCmd>();
-        let (tid_tx, tid_rx) = crossbeam_channel::bounded::<u32>(1);
+        let (tid_tx, tid_rx) = crossbeam_channel::bounded(1);
         let state_thread = Arc::clone(&state);
 
-        std::thread::Builder::new()
+        let hinst = unsafe { GetModuleHandleW(None) }.map_err(std::io::Error::other)?;
+        let class_w = to_wide(BORDER_CLASS_NAME);
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(border_wnd_proc),
+            hInstance: hinst.into(),
+            lpszClassName: PCWSTR(class_w.as_ptr()),
+            ..Default::default()
+        };
+        if unsafe { RegisterClassW(&wc) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let handle = std::thread::Builder::new()
             .name("rusttoys-aot-border".into())
             .spawn(move || unsafe {
-                let hinst = GetModuleHandleW(None).unwrap_or_default();
-                let class_w = to_wide(BORDER_CLASS_NAME);
-                let wc = WNDCLASSW {
-                    lpfnWndProc: Some(border_wnd_proc),
-                    hInstance: hinst.into(),
-                    lpszClassName: PCWSTR(class_w.as_ptr()),
-                    ..Default::default()
-                };
-                let _ = RegisterClassW(&wc);
-
                 let mut msg = MSG::default();
                 let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
-                let tid = GetCurrentThreadId();
-                let _ = tid_tx.send(tid);
-
-                // Hook location changes, minimize/restore, hide & destroy events
-                let hook_loc = SetWinEventHook(
-                    EVENT_OBJECT_LOCATIONCHANGE,
-                    EVENT_OBJECT_LOCATIONCHANGE,
-                    None,
-                    Some(win_event_callback),
-                    0,
-                    0,
-                    WINEVENT_OUTOFCONTEXT,
-                );
-                let hook_min = SetWinEventHook(
-                    EVENT_SYSTEM_MINIMIZESTART,
-                    EVENT_SYSTEM_MINIMIZEEND,
-                    None,
-                    Some(win_event_callback),
-                    0,
-                    0,
-                    WINEVENT_OUTOFCONTEXT,
-                );
-                let hook_life = SetWinEventHook(
-                    EVENT_OBJECT_DESTROY,
-                    EVENT_OBJECT_HIDE,
-                    None,
-                    Some(win_event_callback),
-                    0,
-                    0,
-                    WINEVENT_OUTOFCONTEXT,
-                );
-
-                while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+                let mut hooks = Vec::new();
+                for (first, last) in [
+                    (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
+                    (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
+                    (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
+                ] {
+                    let hook = SetWinEventHook(
+                        first,
+                        last,
+                        None,
+                        Some(win_event_callback),
+                        0,
+                        0,
+                        WINEVENT_OUTOFCONTEXT,
+                    );
+                    if hook.is_invalid() {
+                        let error = std::io::Error::other(format!(
+                            "SetWinEventHook({first:#x}, {last:#x}) failed"
+                        ));
+                        for hook in hooks {
+                            let _ = UnhookWinEvent(hook);
+                        }
+                        tid_tx
+                            .send(Err(error))
+                            .expect("border startup receiver dropped");
+                        return;
+                    }
+                    hooks.push(hook);
+                }
+                tid_tx
+                    .send(Ok(GetCurrentThreadId()))
+                    .expect("border startup receiver dropped");
+                loop {
+                    match GetMessageW(&mut msg, None, 0, 0).0 {
+                        -1 => {
+                            show_error(std::io::Error::last_os_error());
+                            break;
+                        }
+                        0 => break,
+                        _ => {}
+                    }
                     if msg.message == WM_BORDER_CMD {
                         while let Ok(cmd) = cmd_rx.try_recv() {
                             handle_cmd(cmd, &state_thread);
@@ -437,35 +405,26 @@ impl BorderManager {
                     }
                 }
 
-                // Cleanup all overlays & unpin
+                for hook in hooks {
+                    let _ = UnhookWinEvent(hook);
+                }
                 handle_cmd(BorderCmd::UnpinAll, &state_thread);
-                if !hook_loc.is_invalid() {
-                    let _ = UnhookWinEvent(hook_loc);
-                }
-                if !hook_min.is_invalid() {
-                    let _ = UnhookWinEvent(hook_min);
-                }
-                if !hook_life.is_invalid() {
-                    let _ = UnhookWinEvent(hook_life);
-                }
-            })
-            .expect("failed to start border thread");
-
-        let tid = tid_rx.recv().unwrap_or(0);
-        let _ = GLOBAL_THREAD_ID.set(tid);
-
-        Self { cmd_tx, state }
+            })?;
+        let thread_id = tid_rx
+            .recv()
+            .expect("border worker exited during initialization")?;
+        Ok(Self {
+            cmd_tx,
+            state,
+            thread_id,
+            handle: Mutex::new(Some(handle)),
+        })
     }
 
     fn post_cmd(&self, cmd: BorderCmd) {
-        let _ = self.cmd_tx.send(cmd);
-        if let Some(&tid) = GLOBAL_THREAD_ID.get()
-            && tid != 0
-        {
-            unsafe {
-                let _ = PostThreadMessageW(tid, WM_BORDER_CMD, WPARAM(0), LPARAM(0));
-            }
-        }
+        self.cmd_tx.send(cmd).expect("border worker disconnected");
+        unsafe { PostThreadMessageW(self.thread_id, WM_BORDER_CMD, WPARAM(0), LPARAM(0)) }
+            .expect("failed to dispatch border command");
     }
 
     pub fn is_pinned(&self, hwnd: HWND) -> bool {
@@ -489,13 +448,17 @@ impl BorderManager {
     }
 
     pub fn shutdown(&self) {
-        if let Some(&tid) = GLOBAL_THREAD_ID.get()
-            && tid != 0
-        {
-            unsafe {
-                let _ = PostThreadMessageW(tid, WM_QUIT, WPARAM(0), LPARAM(0));
-            }
+        if let Some(handle) = self.handle.lock().take() {
+            unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) }
+                .expect("cannot stop border worker");
+            handle.join().expect("border worker panicked");
         }
+    }
+}
+
+impl Drop for BorderManager {
+    fn drop(&mut self) {
+        self.shutdown();
     }
 }
 
@@ -506,18 +469,24 @@ unsafe fn handle_cmd(cmd: BorderCmd, state_arc: &Arc<Mutex<BorderState>>) {
             if !is_window_valid(target) {
                 return;
             }
-            set_window_topmost(target, true);
+            if !set_window_topmost(target, true) {
+                return show_error(std::io::Error::last_os_error());
+            }
             let style = state_arc.lock().style;
             let overlay_raw = if style.show_border {
-                if let Some(ov) = unsafe { create_border_window() } {
-                    if let Some(rect) = get_window_visible_rect(target) {
-                        unsafe {
-                            update_border_visual(ov, target, rect, style);
+                match unsafe { create_border_window() } {
+                    Ok(ov) => {
+                        if let Some(rect) = get_window_visible_rect(target) {
+                            unsafe {
+                                update_border_visual(ov, target, rect, style);
+                            }
                         }
+                        ov.0 as isize
                     }
-                    ov.0 as isize
-                } else {
-                    0
+                    Err(error) => {
+                        show_error(error);
+                        0
+                    }
                 }
             } else {
                 0
@@ -577,15 +546,20 @@ unsafe fn handle_cmd(cmd: BorderCmd, state_arc: &Arc<Mutex<BorderState>>) {
                     }
                     continue;
                 }
-                let current_ov = *guard.pinned.get(&target_raw).unwrap_or(&0);
+                let current_ov = guard.pinned[&target_raw];
                 if new_style.show_border {
                     let ov = if current_ov != 0 {
                         HWND(current_ov as *mut core::ffi::c_void)
-                    } else if let Some(created) = unsafe { create_border_window() } {
+                    } else {
+                        let created = match unsafe { create_border_window() } {
+                            Ok(hwnd) => hwnd,
+                            Err(error) => {
+                                trace_error("create border", error);
+                                continue;
+                            }
+                        };
                         guard.pinned.insert(target_raw, created.0 as isize);
                         created
-                    } else {
-                        continue;
                     };
                     if is_window_visible(target)
                         && !is_window_minimized(target)
