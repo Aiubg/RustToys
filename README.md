@@ -1,97 +1,110 @@
 # RustToys
 
-A lightweight, high-performance Windows 11 desktop utility suite built with **Rust**, **Slint**, and native **Win32 APIs**.
+**English** · [Simplified Chinese](README.zh-CN.md)
 
-Inspired by Microsoft PowerToys, RustToys focuses on native Windows 11 visual fidelity, ultra-low memory footprint, zero background polling, and an extensible modular workspace architecture.
+RustToys is a lightweight collection of Windows desktop utilities inspired by [Microsoft PowerToys](https://github.com/microsoft/PowerToys). It uses Rust, Slint, and native Win32 APIs to bring window management, screen measurement, color picking, and mouse tools together in one system tray app.
 
-## Features
+## Download and install
 
-- **Window Pinner (窗口置顶器)**
-  - Pin or unpin any window above all other windows via global hotkey (`Win + Ctrl + T` by default).
-  - Real-time anti-aliased rounded highlight border overlay (`UpdateLayeredWindow` + `SetWinEventHook`) with configurable Windows accent / custom color, opacity, thickness, and rounded corners.
-  - Optional system sound cue and per-process exclusion list.
-- **Color Picker (颜色选取器)**
-  - System-wide eyedropper (`Win + Shift + C` by default) with compact DPI-aware pill overlay and scroll-wheel pixel magnifier.
-  - Configurable activation behavior: pick & open editor, open editor only, or pick only (unified across hotkey and Quick Access).
-  - Minimal frameless Color Editor that appears near the click position, with 5-step shade strip, color history swatches, and one-click copy for `HEX`, `RGB`, `HSL`, `HSV`, and `CMYK`.
-- **Screen Ruler (屏幕标尺)**
-  - Press `Win + Ctrl + Shift + M` or launch from Quick Access. Choose bounds, cross, horizontal, or vertical with the toolbar or `Ctrl + 1` through `Ctrl + 4`.
-  - Drag for bounds or hover to detect edges. Scroll to adjust tolerance by 15. Click or release to copy and return to the floating toolbar. Hold Shift to pin measurements. Press Esc or right-click to cancel measuring and restore the desktop. Click `×` or press the shortcut again to exit.
-  - Settings include a default tool, per-channel comparison, line color, end marks, and additional units. Measurements use a snapshot of each display and report physical pixels within a single display. Physical units depend on the DPI reported by the monitor.
-- **Shortcut Guide (快捷键指南)**
-  - Press `Win + Shift + /` to search and pin Windows and RustToys shortcuts in a panel docked to the left or right edge of the screen. Hold the Windows key to show numbered taskbar indicators, the guide, or both. Both follow the RustToys theme. You can exclude specific apps from activation.
-- **Awake (唤醒)**
-  - Keep the PC awake indefinitely or for a set time, with an option to keep the screen on.
-- **Crop And Lock (窗口裁剪器)**
-  - Press `Win + Ctrl + Shift + T` or launch from Quick Access, then drag over part of the active window to create a live, resizable, always-on-top thumbnail. Press Esc or right-click to cancel.
-- **Mouse Utilities (鼠标实用工具)**
-  - Double-tap left Ctrl by default to spotlight the pointer with Find My Mouse. You can also choose right Ctrl or a mouse shake.
-  - Enable Mouse Highlighter and press `Win + Shift + H` to toggle it. Choose Spotlight to dim the area around the pointer, Circle highlight to mark clicks with fading dots, or Ripple for expanding rings. Ripple can follow drags and show a pulse on right-click release.
-  - Toggle Mouse Pointer Crosshairs with `Win + Alt + P`. Customize the colors, size, and opacity.
-- **Shortcut Conflicts Manager (快捷方式冲突)**
-  - Detects both inter-module shortcut collisions and Windows system shortcut conflicts in real time.
-  - Dedicated resolution window with conflict grouping, per-shortcut ignore persistence, inline hotkey re-recording modal, direct module navigation, and Windows shortcuts reference link.
-- **Windows 11 Native Experience & i18n**
-  - Windows 11 settings UI with Light / Dark / Windows Default theme support, native rounded corners, custom titlebar with native Windows right-click system menu, and interactive search.
-  - Built-in Simplified Chinese (`简体中文`) and English (`English`) localization, defaulting to **Windows default** (`GetUserDefaultUILanguage`) with live switching across all windows and the system tray menu.
-  - Home keeps the version and shortcut conflict status visible as the cards scroll. Select a utility to open its settings, or use its switch to enable or disable it.
-  - The tray’s All apps list shares the sort order and switches with Home. Find My Mouse, Mouse Highlighter and Mouse Pointer Crosshairs have independent switches. Quick Access and shortcut cards show enabled tools only.
+[Download the latest Windows x64 release](https://github.com/Aiubg/RustToys/releases/latest). Choose one package. If you are upgrading, exit RustToys from the system tray first.
 
-## Workspace Architecture
+| Package | When to use it |
+| --- | --- |
+| `RustToys-<tag>-x64-setup.exe` | Install for your account or for everyone on the PC. |
+| `RustToys-<tag>-x64.msi` | Install for everyone on the PC using Windows Installer. |
+| `RustToys-<tag>-x64-portable.zip` | Extract the entire archive and run `RustToys.exe`. Settings stay in the extracted folder. |
+
+Both installers support English and Simplified Chinese. Desktop and Start menu shortcuts are optional and unchecked by default. Each release includes `SHA256SUMS.txt` so you can verify your download.
+
+## Utilities and default shortcuts
+
+Open **Home** to enable a utility or select its name to change its settings. The **All apps** list in the system tray shares the same switches and sort order. Quick Access and the shortcut list show only enabled tools.
+
+| Utility | Default shortcut | What it does |
+| --- | --- | --- |
+| Window Pinner | `Win + Ctrl + T` | Keep the active window on top or unpin it. |
+| Color Picker | `Win + Shift + C` | Sample a screen color and open the editor. |
+| Screen Ruler | `Win + Ctrl + Shift + M` | Measure a region or the space between edges. |
+| Shortcut Guide | `Win + Shift + /` | Search and pin Windows and RustToys shortcuts. |
+| Crop And Lock | `Win + Ctrl + Shift + T` | Drag over part of the active window to create a live, resizable, always-on-top thumbnail. |
+| Find My Mouse | Double-tap left `Ctrl` | Spotlight the pointer. You can switch to right `Ctrl` or shaking the mouse. |
+| Mouse Highlighter | `Win + Shift + H` | Toggle a spotlight, fading click circles, or expanding ripples. |
+| Mouse Pointer Crosshairs | `Win + Alt + P` | Toggle crosshairs centered on the pointer. |
+| Awake | Settings only | Keep the PC awake for a set time or indefinitely, with an option to keep the display on. |
+
+Awake, Mouse Highlighter, and Mouse Pointer Crosshairs are off by default. Each mouse tool has its own switch.
+
+### Window and mouse tools
+
+- **Window Pinner** can use the Windows accent color or a custom border color. Adjust opacity, thickness, and rounded corners, enable sound feedback, or exclude specific processes.
+- **Crop And Lock** also starts from Quick Access. Press `Esc` or right-click to cancel a selection.
+- **Mouse Highlighter** can make ripples follow a drag and show a pulse when you release the right button. **Mouse Pointer Crosshairs** lets you adjust color, size, and opacity.
+
+### Color Picker
+
+Use the mouse wheel to magnify pixels. The shortcut and Quick Access use the same activation setting. You can pick a color and open the editor, open only the editor, or just copy the color.
+
+The editor opens near the selected point and shows a five-step shade strip and recent colors. Copy a value in `HEX`, `RGB`, `HSL`, `HSV`, or `CMYK` with one click.
+
+### Screen Ruler
+
+1. Open the ruler from Quick Access or with its shortcut. Use the toolbar or `Ctrl + 1` through `Ctrl + 4` to choose Bounds, Spacing, Horizontal, or Vertical.
+2. Drag to measure a region or hover to detect edges. In spacing modes, scroll to adjust edge tolerance in steps of 15.
+3. Click or release the mouse button to copy the result and return to the toolbar. Hold `Shift` to keep multiple measurements visible.
+4. Press `Esc` or right-click to cancel a measurement. Click `×` or press the ruler shortcut again to exit.
+
+Each measurement uses a snapshot of a single display and reports physical pixels. Length conversions depend on the display's reported DPI. Settings include the default tool, per-channel edge detection, line color, end marks, and additional units.
+
+### Shortcut Guide and conflicts
+
+Dock the guide on either edge of the screen. Holding the Windows key shows numbered taskbar indicators by default. You can show the guide instead, show both, or disable the gesture for specific apps.
+
+Home keeps the version and shortcut conflict status visible while you scroll. Open **Shortcut conflicts** to review grouped conflicts, record a replacement, jump to a tool's settings, or ignore a specific combination. You can save a shortcut such as `Win + Shift + V` after a warning, but Windows or another app may still intercept it.
+
+## Settings and portable mode
+
+Search settings from the title bar. The interface follows Windows by default. You can switch between light and dark themes or between English and Simplified Chinese without restarting. Language changes also apply to the tray menu.
+
+RustToys normally stores settings in `%APPDATA%\RustToys\config.toml`. If `portable.flag` or an existing `config.toml` is next to `RustToys.exe`, RustToys reads and writes the local `config.toml`. The portable ZIP includes `portable.flag`.
+
+## Build and run
+
+Use Windows 10 or 11 (x64), stable Rust with Edition 2024 support (`stable-x86_64-pc-windows-msvc`), Visual Studio C++ Build Tools, and the Windows SDK with `rc.exe`.
+
+Run these commands from the repository root.
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+cargo build --locked --release -p rust-toys --bin RustToys
+.\target\release\RustToys.exe
+```
+
+### Workspace layout
 
 ```text
 crates/
-├── core/                  # Shared config (TOML), color math, hotkey specs, module trait & events
-├── winapi-ext/            # Win32 helpers, global hotkeys, Awake, DWM thumbnails, mouse hooks and overlays
-├── ui/                    # Slint Fluent Win11 UI components, I18n dictionary, Main/Flyout/Editor/Conflicts windows
+├── core/                  # TOML settings, color math, shortcuts, module interfaces and events
+├── winapi-ext/            # Win32 APIs, hotkeys, Awake, DWM thumbnails, mouse hooks and overlays
+├── ui/                    # Slint components, windows, themes and translations
 ├── modules/
-│   ├── always-on-top/     # Window Pinner module & layered rounded border manager
-│   └── color-picker/      # Color Picker module & GDI/layered cursor overlay
-└── app/                   # Settings, tray, event dispatcher, Screen Ruler, Shortcut Guide and crop selection
+│   ├── always-on-top/     # Window pinning and border rendering
+│   └── color-picker/      # Screen color sampling and magnifier
+└── app/                   # Settings, tray, events, ruler, shortcut guide and crop selection
 ```
 
-## Build & Run
+### Release and deployment
 
-### Prerequisites
+Pushing a tag such as `v0.3.0` that matches the workspace version starts the [release workflow](https://github.com/Aiubg/RustToys/blob/main/.github/workflows/release.yml). GitHub Actions checks formatting, runs Clippy and tests, builds the Windows x64 packages, and publishes them with checksums on GitHub Releases.
 
-- Windows 10/11 (x64)
-- Rust toolchain (Edition 2024, `stable-x86_64-pc-windows-msvc`)
-- Visual Studio C++ Build Tools and the Windows SDK, including the resource compiler (`rc.exe`)
+To create both shortcuts during a silent installation, use the options for your installer.
 
-### Commands
-
-```powershell
-# Run workspace tests
-cargo test --workspace
-
-# Run Clippy linter
-cargo clippy --workspace --all-targets -- -D warnings
-
-# Build optimized release binary -> target\release\RustToys.exe
-cargo build --release
-```
-
-## Configuration & Portable Mode
-
-By default, settings are stored as TOML at:
-
-```text
-%APPDATA%\RustToys\config.toml
-```
-
-**Portable Mode:** If a `portable.flag` file (or an existing `config.toml`) is present in the same directory as `RustToys.exe`, RustToys automatically reads and writes `config.toml` alongside the executable without touching `%APPDATA%`.
-
-## Release Distributions & Packaging
-
-Pushing a version tag (`v*`, e.g. `git tag v0.3.0 && git push origin v0.3.0`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) on `windows-latest` to run `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, and publish all Windows x64 packages to GitHub Releases:
-
-- **Portable ZIP** (`RustToys-<tag>-x64-portable.zip`) — Ready to extract and run with `portable.flag` included.
-- **MSI Installer** (`RustToys-<tag>-x64.msi`) — Machine-wide install built with [WiX 3.14.1](installer/build-msi.ps1). Windows Installer selects Simplified Chinese or falls back to English.
-- **EXE Installer** (`RustToys-<tag>-x64-setup.exe`) — [Inno Setup 6](installer/rusttoys.iss) with English and Simplified Chinese, per-user or machine-wide installation.
-- **Checksums** (`SHA256SUMS.txt`) — SHA-256 verification digests for all release assets.
-
-Both installers offer independent desktop and Start menu shortcuts, unchecked by default. For silent installations, use `DESKTOPSHORTCUT=1 STARTMENUSHORTCUT=1` with MSI or `/TASKS="desktopicon,startmenuicon"` with Inno Setup to create both. Use one installer format per installation.
+| Installer | Shortcut options |
+| --- | --- |
+| [WiX 3.14.1 MSI](https://github.com/Aiubg/RustToys/blob/main/installer/build-msi.ps1) | `DESKTOPSHORTCUT=1 STARTMENUSHORTCUT=1` |
+| [Inno Setup 6 EXE](https://github.com/Aiubg/RustToys/blob/main/installer/rusttoys.iss) | `/TASKS="desktopicon,startmenuicon"` |
 
 ## License
 
-[MIT](LICENSE)
+[MIT License](https://github.com/Aiubg/RustToys/blob/main/LICENSE)
