@@ -1,0 +1,229 @@
+import { Theme } from "theme.slint";
+import { I18n } from "i18n.slint";
+import { Glyphs, FluentIcon } from "icons.slint";
+import {
+    ToolHeader, EnableModuleCard, DisabledSection, ShortcutSettingCard,
+    SettingsCard, FluentComboBox, SectionTitle
+} from "components.slint";
+
+export component TextExtractorSettings inherits VerticalLayout {
+    in-out property <bool> enabled;
+    in property <[string]> keys;
+    in property <[string]> languages;
+    in-out property <int> language;
+    in-out property <int> mode;
+    callback shortcut();
+    callback save();
+
+    spacing: 4px;
+    ToolHeader {
+        illustration: @image-url("../assets/modules/text_extractor.png");
+        description: I18n.ocr-desc;
+    }
+    EnableModuleCard {
+        icon: @image-url("../assets/icons/text_extractor.png");
+        label: I18n.ocr-enable;
+        checked <=> root.enabled;
+        toggled => { root.save(); }
+    }
+    DisabledSection {
+        enabled: root.enabled;
+        SectionTitle { text: I18n.sec-activation; }
+        ShortcutSettingCard {
+            description: I18n.ocr-activate;
+            keys: root.keys;
+            module-enabled: root.enabled;
+            clicked => { root.shortcut(); }
+        }
+        SettingsCard {
+            glyph: Glyphs.language;
+            title: I18n.ocr-language;
+            description: root.languages.length > 0 ? I18n.ocr-languages-desc : I18n.ocr-missing;
+            FluentComboBox {
+                enabled: root.enabled && root.languages.length > 1;
+                y: (parent.height - self.height) / 2;
+                options: root.languages;
+                current-index: root.language;
+                selected(i) => { root.language = i; root.save(); }
+            }
+        }
+        SettingsCard {
+            title: I18n.ocr-mode;
+            FluentComboBox {
+                enabled: root.enabled;
+                y: (parent.height - self.height) / 2;
+                options: I18n.ocr-modes;
+                current-index: root.mode;
+                selected(i) => { root.mode = i; root.save(); }
+            }
+        }
+    }
+}
+
+component ToolbarButton inherits Rectangle {
+    in property <string> glyph;
+    in property <string> label;
+    callback clicked();
+    width: 32px;
+    height: 32px;
+    accessible-role: AccessibleRole.button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    border-radius: Theme.radius-control;
+    background: button.pressed ? Theme.bg-nav-pressed : button.has-hover ? Theme.bg-nav-hover : transparent;
+    FluentIcon {
+        glyph: root.glyph;
+        icon-size: 16px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    button := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component TextExtractorWindow inherits Window {
+    title: I18n.mod-ocr;
+    icon: @image-url("../assets/icons/text_extractor.png");
+    no-frame: true;
+    always-on-top: true;
+    default-font-family: Theme.font;
+    default-font-weight: Theme.body-weight;
+    default-font-size: Theme.body;
+    background: Theme.bg-chrome;
+    in property <image> desktop;
+    in property <[string]> languages;
+    in-out property <int> language;
+    in-out property <int> mode;
+    in property <bool> busy;
+    in-out property <string> message;
+    callback capture(length, length, length, length);
+    callback cancel();
+    callback settings();
+
+    private property <bool> dragging;
+    private property <length> start-x;
+    private property <length> start-y;
+    private property <length> end-x;
+    private property <length> end-y;
+    private property <length> left: min(start-x, end-x);
+    private property <length> top: min(start-y, end-y);
+    private property <length> right: max(start-x, end-x);
+    private property <length> bottom: max(start-y, end-y);
+    private property <color> shade: #00000055;
+
+    Image {
+        source: root.desktop;
+        width: parent.width;
+        height: parent.height;
+        image-fit: fill;
+        image-rendering: pixelated;
+    }
+    if !dragging: Rectangle { background: root.shade; }
+    if dragging: Rectangle {
+        Rectangle { y: 0px; height: root.top; background: root.shade; }
+        Rectangle { y: root.bottom; height: parent.height - root.bottom; background: root.shade; }
+        Rectangle { x: 0px; y: root.top; width: root.left; height: root.bottom - root.top; background: root.shade; }
+        Rectangle { x: root.right; y: root.top; width: parent.width - root.right; height: root.bottom - root.top; background: root.shade; }
+        Rectangle {
+            x: root.left; y: root.top;
+            width: root.right - root.left; height: root.bottom - root.top;
+            border-color: Theme.accent;
+            border-width: 2px;
+        }
+    }
+
+    canvas := TouchArea {
+        mouse-cursor: root.busy ? wait : crosshair;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                root.cancel();
+            } else if (!root.busy) {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                    root.message = "";
+                    root.start-x = self.mouse-x;
+                    root.start-y = self.mouse-y;
+                    root.end-x = root.start-x;
+                    root.end-y = root.start-y;
+                    root.dragging = true;
+                } else if (root.dragging && (e.kind == PointerEventKind.move
+                    || (e.kind == PointerEventKind.up && e.button == PointerEventButton.left))) {
+                    if (e.modifiers.shift) {
+                        root.move-by(clamp(self.mouse-x - root.end-x, -root.left, root.width - root.right),
+                                     clamp(self.mouse-y - root.end-y, -root.top, root.height - root.bottom));
+                    } else {
+                        root.end-x = clamp(self.mouse-x, 0px, root.width);
+                        root.end-y = clamp(self.mouse-y, 0px, root.height);
+                    }
+                    if (e.kind == PointerEventKind.up) {
+                        root.dragging = false;
+                        root.capture(root.left, root.top, root.right, root.bottom);
+                    }
+                } else if (e.kind == PointerEventKind.cancel) {
+                    root.dragging = false;
+                }
+            }
+        }
+    }
+    function move-by(dx: length, dy: length) {
+        start-x += dx;
+        start-y += dy;
+        end-x += dx;
+        end-y += dy;
+    }
+
+    if !root.dragging && !root.busy: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 12px;
+        width: min(parent.width - 12px, 434px);
+        height: 48px;
+        background: Theme.bg-flyout;
+        border-color: Theme.border-card;
+        border-width: 1px;
+        border-radius: Theme.radius-overlay;
+        drop-shadow-blur: 12px;
+        drop-shadow-offset-y: 3px;
+        drop-shadow-color: #00000035;
+        TouchArea {}
+        HorizontalLayout {
+            padding: 8px;
+            spacing: 6px;
+            FluentComboBox {
+                width: parent.width - 212px;
+                options: root.languages;
+                current-index: root.language;
+                selected(i) => { root.language = i; }
+            }
+            FluentComboBox {
+                width: 114px;
+                options: I18n.ocr-modes;
+                current-index: root.mode;
+                selected(i) => { root.mode = i; }
+            }
+            ToolbarButton {
+                glyph: Glyphs.settings;
+                label: I18n.sg-settings-btn;
+                clicked => { root.settings(); }
+            }
+            ToolbarButton {
+                glyph: Glyphs.chrome-close;
+                label: I18n.btn-cancel;
+                clicked => { root.cancel(); }
+            }
+        }
+    }
+    if root.busy || root.message != "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: root.busy ? (parent.height - self.height) / 2 : 72px;
+        width: min(parent.width - 32px, status.preferred-width + 32px);
+        height: status.preferred-height + 20px;
+        border-radius: Theme.radius-overlay;
+        background: Theme.bg-flyout;
+        status := Text {
+            x: 16px;
+            width: parent.width - 32px;
+            text: root.busy ? I18n.ocr-busy : root.message;
+            color: Theme.text-primary;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+    }
+}

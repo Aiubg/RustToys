@@ -9,22 +9,22 @@ use std::sync::Arc;
 const ENGLISH: [Utility; 9] = [
     Awake,
     ColorPicker,
-    CropAndLock,
     FindMyMouse,
     Highlighter,
     Crosshairs,
     Ruler,
     ShortcutGuide,
+    TextExtractor,
     WindowPinner,
 ];
 const PINYIN: [Utility; 9] = [
     FindMyMouse,
-    CropAndLock,
     WindowPinner,
     ShortcutGuide,
     Ruler,
     Highlighter,
     Crosshairs,
+    TextExtractor,
     Awake,
     ColorPicker,
 ];
@@ -33,12 +33,12 @@ fn enabled(cfg: &AppConfig, tool: Utility) -> bool {
     match tool {
         Awake => cfg.awake.enabled,
         ColorPicker => cfg.color_picker.enabled,
-        CropAndLock => cfg.crop_and_lock.enabled,
         FindMyMouse => cfg.mouse_utilities.find_my_mouse_enabled,
         Highlighter => cfg.mouse_utilities.highlighter_enabled,
         Crosshairs => cfg.mouse_utilities.crosshairs_enabled,
         Ruler => cfg.screen_ruler.enabled,
         ShortcutGuide => cfg.shortcut_guide.enabled,
+        TextExtractor => cfg.text_extractor.enabled,
         WindowPinner => cfg.always_on_top.enabled,
     }
 }
@@ -47,12 +47,12 @@ fn set_enabled(cfg: &mut AppConfig, tool: Utility, value: bool) {
     let flag = match tool {
         Awake => &mut cfg.awake.enabled,
         ColorPicker => &mut cfg.color_picker.enabled,
-        CropAndLock => &mut cfg.crop_and_lock.enabled,
         FindMyMouse => &mut cfg.mouse_utilities.find_my_mouse_enabled,
         Highlighter => &mut cfg.mouse_utilities.highlighter_enabled,
         Crosshairs => &mut cfg.mouse_utilities.crosshairs_enabled,
         Ruler => &mut cfg.screen_ruler.enabled,
         ShortcutGuide => &mut cfg.shortcut_guide.enabled,
+        TextExtractor => &mut cfg.text_extractor.enabled,
         WindowPinner => &mut cfg.always_on_top.enabled,
     };
     *flag = value;

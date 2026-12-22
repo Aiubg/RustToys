@@ -14,8 +14,8 @@ use slint::winit_030::{
     },
 };
 use slint::{
-    CloseRequestResponse, ComponentHandle, Image, PhysicalPosition, PhysicalSize, Rgba8Pixel,
-    SharedPixelBuffer, Timer, VecModel, Window,
+    CloseRequestResponse, ComponentHandle, Image, PhysicalPosition, Rgba8Pixel, SharedPixelBuffer,
+    Timer, VecModel, Window,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -24,8 +24,6 @@ use std::{
 };
 
 thread_local! {
-    // Slint invokes the global window attributes hook during adapter creation.
-    pub(crate) static CREATING_OVERLAY: Cell<Option<(i32, i32, u32, u32)>> = const { Cell::new(None) };
     static NEXT_SESSION_ID: Cell<u64> = const { Cell::new(1) };
     static ACTIVE: RefCell<Option<Session>> = const { RefCell::new(None) };
 }
@@ -439,17 +437,7 @@ impl Session {
         let hook = screen::OverlayCreationHook::install();
         let mut views = Vec::new();
         for d in displays {
-            CREATING_OVERLAY.set(Some((d.x, d.y, d.width, d.height)));
-            let view = RulerWindow::new().inspect(|view| {
-                // Slint computes the initial logical geometry before Winit reports the DPI.
-                let window = view.window();
-                window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
-                    scale_factor: d.scale,
-                });
-                window.set_size(PhysicalSize::new(d.width, d.height));
-            });
-            CREATING_OVERLAY.set(None);
-            let view = view?;
+            let view = crate::new_overlay(d, RulerWindow::new)?;
             apply_theme(view.global::<Theme>(), self.dark);
             view.global::<I18n>().set_en(self.en);
             view.set_mode(self.cfg.mode.into());

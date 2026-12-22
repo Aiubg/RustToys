@@ -2,7 +2,7 @@ use crate::{
     SharedAppState, module_hotkeys, module_name, slint_hwnd, sync_all_windows_appearance_and_state,
 };
 use parking_lot::Mutex;
-use rusttoys_core::{AppConfig, HotkeySpec, Modifiers};
+use rusttoys_core::{AppConfig, HotkeySpec, Modifiers, ModuleId};
 use rusttoys_ui::{ConflictsWindow, MainWindow};
 use rusttoys_winapi::hotkey::{
     RecorderEvent, clear_recorder_held_mods, feed_recorder_scancode, probe_system_hotkey_conflict,
@@ -99,29 +99,19 @@ fn current_hotkey(cfg: &AppConfig, target: i32) -> HotkeySpec {
 }
 
 fn set_hotkey(cfg: &mut AppConfig, target: i32, hk: HotkeySpec) {
-    match target {
-        0 => cfg.always_on_top.hotkey = hk,
-        1 => cfg.color_picker.hotkey = hk,
-        2 => cfg.screen_ruler.hotkey = hk,
-        3 => cfg.shortcut_guide.hotkey = hk,
-        4 => cfg.crop_and_lock.hotkey = hk,
-        5 => cfg.mouse_utilities.highlighter_hotkey = hk,
-        6 => cfg.mouse_utilities.crosshairs_hotkey = hk,
-        _ => unreachable!("unknown hotkey target"),
+    match module_hotkeys(cfg)[target as usize].0 {
+        ModuleId::AlwaysOnTop => cfg.always_on_top.hotkey = hk,
+        ModuleId::ColorPicker => cfg.color_picker.hotkey = hk,
+        ModuleId::ScreenRuler => cfg.screen_ruler.hotkey = hk,
+        ModuleId::ShortcutGuide => cfg.shortcut_guide.hotkey = hk,
+        ModuleId::MouseHighlighter => cfg.mouse_utilities.highlighter_hotkey = hk,
+        ModuleId::MouseCrosshairs => cfg.mouse_utilities.crosshairs_hotkey = hk,
+        ModuleId::TextExtractor => cfg.text_extractor.hotkey = hk,
     }
 }
 
 fn default_hotkey(target: i32) -> HotkeySpec {
-    match target {
-        0 => rusttoys_core::AlwaysOnTopSettings::default().hotkey,
-        1 => rusttoys_core::ColorPickerSettings::default().hotkey,
-        2 => rusttoys_core::ScreenRulerSettings::default().hotkey,
-        3 => rusttoys_core::ShortcutGuideSettings::default().hotkey,
-        4 => rusttoys_core::CropAndLockSettings::default().hotkey,
-        5 => rusttoys_core::MouseUtilitiesSettings::default().highlighter_hotkey,
-        6 => rusttoys_core::MouseUtilitiesSettings::default().crosshairs_hotkey,
-        _ => unreachable!("unknown hotkey target"),
-    }
+    current_hotkey(&AppConfig::default(), target)
 }
 
 fn evaluate_candidate(state: &SharedAppState, target: i32, spec: &HotkeySpec) -> (bool, String) {
@@ -311,5 +301,25 @@ pub(crate) fn install<H: HotkeyDialogHost>(
                 rusttoys_winapi::trace_error("dispatch shortcut input", error);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recorder_targets_match_registered_shortcuts() {
+        let mut cfg = AppConfig::default();
+        for target in 0..module_hotkeys(&cfg).len() as i32 {
+            let default = default_hotkey(target);
+            assert_eq!(current_hotkey(&cfg, target), default);
+            let mut custom = default.clone();
+            custom.vk = 0x56;
+            set_hotkey(&mut cfg, target, custom.clone());
+            assert_eq!(current_hotkey(&cfg, target), custom);
+            set_hotkey(&mut cfg, target, default.clone());
+            assert_eq!(current_hotkey(&cfg, target), default);
+        }
     }
 }

@@ -343,18 +343,31 @@ impl Default for AwakeSettings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "snake_case")]
-pub struct CropAndLockSettings {
-    pub enabled: bool,
-    pub hotkey: HotkeySpec,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptureMode {
+    #[default]
+    Normal,
+    SingleLine,
+    Table,
 }
 
-impl Default for CropAndLockSettings {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TextExtractorSettings {
+    pub enabled: bool,
+    pub hotkey: HotkeySpec,
+    pub language: String,
+    pub mode: CaptureMode,
+}
+
+impl Default for TextExtractorSettings {
     fn default() -> Self {
         Self {
             enabled: true,
             hotkey: HotkeySpec::new(Modifiers::new(true, true, false, true), 0x54),
+            language: String::new(),
+            mode: CaptureMode::Normal,
         }
     }
 }
@@ -458,7 +471,7 @@ pub struct AppConfig {
     pub screen_ruler: ScreenRulerSettings,
     pub shortcut_guide: ShortcutGuideSettings,
     pub awake: AwakeSettings,
-    pub crop_and_lock: CropAndLockSettings,
+    pub text_extractor: TextExtractorSettings,
     pub mouse_utilities: MouseUtilitiesSettings,
 }
 
@@ -623,6 +636,17 @@ mod tests {
         ));
         fs::create_dir(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn text_extractor_defaults_and_preferences_roundtrip() {
+        let mut cfg: AppConfig = toml::from_str("[awake]\nenabled = true").unwrap();
+        assert_eq!(cfg.text_extractor, TextExtractorSettings::default());
+        cfg.text_extractor.language = "zh-Hans-CN".into();
+        cfg.text_extractor.mode = CaptureMode::Table;
+        cfg.text_extractor.enabled = false;
+        let reloaded: AppConfig = toml::from_str(&toml::to_string(&cfg).unwrap()).unwrap();
+        assert_eq!(reloaded.text_extractor, cfg.text_extractor);
     }
 
     #[test]

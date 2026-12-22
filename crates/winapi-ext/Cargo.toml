@@ -9,11 +9,18 @@ description = "Win32 API helpers for RustToys (hotkeys, DWM, locale, sound, wind
 rusttoys-core.workspace = true
 crossbeam-channel.workspace = true
 parking_lot.workspace = true
+icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
 windows = { workspace = true, features = [
+    "Globalization",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage_Streams",
+    "Win32_System_WinRT",
     "Win32_Foundation",
     "Win32_Globalization",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_Graphics_GdiPlus",
     "Win32_Security",
     "Win32_System_Com",
     "Win32_System_DataExchange",

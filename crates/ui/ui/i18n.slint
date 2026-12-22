@@ -29,7 +29,21 @@ export global I18n {
     out property <string> mod-ruler: en ? "Screen Ruler" : "屏幕标尺";
     out property <string> mod-sg: en ? "Shortcut Guide" : "快捷键指南";
     out property <string> mod-awake: en ? "Awake" : "唤醒";
-    out property <string> mod-crop: en ? "Crop And Lock" : "窗口裁剪器";
+    out property <string> mod-ocr: en ? "Text Extractor" : "文本提取器";
+    out property <string> ocr-desc: en
+        ? "Click a word or drag to select an area of your screen to copy text to the clipboard."
+        : "单击取词，或框选屏幕区域，将识别到的文字复制到剪贴板。";
+    out property <string> ocr-enable: en ? "Enable Text Extractor" : "启用文本提取器";
+    out property <string> ocr-activate: en ? "Extract text from screen" : "提取屏幕文字";
+    out property <string> ocr-language: en ? "Preferred language" : "首选语言";
+    out property <string> ocr-languages-desc: en
+        ? "Choose a language from the OCR language packs installed in Windows."
+        : "可选语言取决于已安装的 Windows OCR 语言包。";
+    out property <string> ocr-mode: en ? "Default capture mode" : "默认捕获模式";
+    out property <[string]> ocr-modes: en ? ["Normal", "Single line", "Table"] : ["常规", "单行", "表格"];
+    out property <string> ocr-busy: en ? "Recognizing text…" : "正在识别文字…";
+    out property <string> ocr-empty: en ? "No text found. Select another area." : "未识别到文字，请重新框选。";
+    out property <string> ocr-missing: en ? "Install an OCR language pack in Windows language settings." : "请在 Windows 语言设置中安装 OCR 语言包。";
     out property <string> mod-mouse: en ? "Mouse Utilities" : "鼠标实用工具";
     out property <string> mod-find-my-mouse: en ? "Find My Mouse" : "查找我的鼠标";
     out property <string> mod-mouse-highlighter: en ? "Mouse Highlighter" : "鼠标荧光笔";
@@ -47,7 +61,6 @@ export global I18n {
     out property <string> home-activate-cp: en ? "Activate Color Picker" : "激活颜色选取器";
     out property <string> home-activate-ruler: en ? "Activate Screen Ruler" : "激活屏幕标尺";
     out property <string> home-activate-sg: en ? "Open Shortcut Guide" : "打开快捷键指南";
-    out property <string> home-activate-crop: en ? "Crop and create a thumbnail" : "裁剪并创建缩略图";
     out property <string> home-activate-highlighter: en ? "Toggle Mouse Highlighter" : "切换鼠标荧光笔";
     out property <string> home-activate-crosshairs: en ? "Toggle Mouse Pointer Crosshairs" : "切换鼠标指针十字准星";
     out property <string> home-utilities: en ? "Utilities" : "实用程序";
@@ -203,16 +216,6 @@ export global I18n {
     out property <string> awake-keep-screen-on: en ? "Keep screen on" : "保持屏幕常亮";
     out property <string> awake-hours: en ? "Hours" : "小时";
     out property <string> awake-minutes: en ? "Minutes" : "分钟";
-
-    // Crop And Lock
-    out property <string> crop-hero-desc: en
-        ? "Crop part of a window and keep a live view of it on top of other windows."
-        : "裁剪窗口的一部分，并将实时更新的裁剪区域置顶显示。";
-    out property <string> crop-enable-label: en ? "Enable Crop And Lock" : "启用窗口裁剪器";
-    out property <string> crop-hk-desc: en ? "Select an area of the active window to crop" : "在当前窗口中框选要裁剪的区域";
-    out property <string> crop-overlay-hint: en
-        ? "Drag to crop a live region of this window · Esc or right-click to cancel"
-        : "拖动框选此窗口的实时裁剪区域 · 按 Esc 或右键取消";
 
     // Mouse Utilities
     out property <string> mouse-hero-desc: en ? "A collection of mouse utilities." : "鼠标实用工具集合。";

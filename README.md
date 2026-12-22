@@ -26,7 +26,7 @@ Open **Home** to enable a utility or select its name to change its settings. The
 | Color Picker | `Win + Shift + C` | Sample a screen color and open the editor. |
 | Screen Ruler | `Win + Ctrl + Shift + M` | Measure a region or the space between edges. |
 | Shortcut Guide | `Win + Shift + /` | Search and pin Windows and RustToys shortcuts. |
-| Crop And Lock | `Win + Ctrl + Shift + T` | Drag over part of the active window to create a live, resizable, always-on-top thumbnail. |
+| Text Extractor | `Win + Ctrl + Shift + T` | Select an area of the screen and copy its text with Windows OCR. |
 | Find My Mouse | Double-tap left `Ctrl` | Spotlight the pointer. You can switch to right `Ctrl` or shaking the mouse. |
 | Mouse Highlighter | `Win + Shift + H` | Toggle a spotlight, fading click circles, or expanding ripples. |
 | Mouse Pointer Crosshairs | `Win + Alt + P` | Toggle crosshairs centered on the pointer. |
@@ -37,7 +37,6 @@ Awake, Mouse Highlighter, and Mouse Pointer Crosshairs are off by default. Each 
 ### Window and mouse tools
 
 - **Window Pinner** can use the Windows accent color or a custom border color. Adjust opacity, thickness, and rounded corners, enable sound feedback, or exclude specific processes.
-- **Crop And Lock** also starts from Quick Access. Press `Esc` or right-click to cancel a selection.
 - **Mouse Highlighter** can make ripples follow a drag and show a pulse when you release the right button. **Mouse Pointer Crosshairs** lets you adjust color, size, and opacity.
 
 ### Color Picker
@@ -54,6 +53,12 @@ The editor opens near the selected point and shows a five-step shade strip and r
 4. Press `Esc` or right-click to cancel a measurement. Click `×` or press the ruler shortcut again to exit.
 
 Each measurement uses a snapshot of a single display and reports physical pixels. Length conversions depend on the display's reported DPI. Settings include the default tool, per-channel edge detection, line color, end marks, and additional units.
+
+### Text Extractor
+
+Click a word to copy it, or drag over an area on one display to extract multiple lines. Hold `Shift` while dragging to move the selection. Release the mouse button to copy, or press `Esc` to cancel. If no text is found, you can try again without losing your clipboard contents.
+
+Recognition runs locally using installed Windows OCR language packs. By default, RustToys looks for a pack matching your Windows display language. Choose a preferred language in settings or switch temporarily on the capture toolbar. Normal mode keeps line breaks, Single line joins lines, and Table uses text positions to infer rows and columns, with tabs between cells.
 
 ### Shortcut Guide and conflicts
 
@@ -86,17 +91,17 @@ cargo build --locked --release -p rust-toys --bin RustToys
 ```text
 crates/
 ├── core/                  # TOML settings, color math, shortcuts, module interfaces and events
-├── winapi-ext/            # Win32 APIs, hotkeys, Awake, DWM thumbnails, mouse hooks and overlays
+├── winapi-ext/            # Win32 APIs, hotkeys, Awake, mouse hooks and overlays
 ├── ui/                    # Slint components, windows, themes and translations
 ├── modules/
 │   ├── always-on-top/     # Window pinning and border rendering
 │   └── color-picker/      # Screen color sampling and magnifier
-└── app/                   # Settings, tray, events, ruler, shortcut guide and crop selection
+└── app/                   # Settings, tray, events, ruler, shortcut guide and text extraction
 ```
 
 ### Release and deployment
 
-Pushing a tag such as `v0.3.0` that matches the workspace version starts the [release workflow](https://github.com/Aiubg/RustToys/blob/main/.github/workflows/release.yml). GitHub Actions checks formatting, runs Clippy and tests, builds the Windows x64 packages, and publishes them with checksums on GitHub Releases.
+Pushing a tag such as `v0.4.0` that matches the workspace version starts the [release workflow](https://github.com/Aiubg/RustToys/blob/main/.github/workflows/release.yml). GitHub Actions checks formatting, runs Clippy and tests, builds the Windows x64 packages, and publishes them with checksums on GitHub Releases.
 
 To create both shortcuts during a silent installation, use the options for your installer.
 

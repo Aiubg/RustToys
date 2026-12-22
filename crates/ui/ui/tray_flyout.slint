@@ -32,13 +32,13 @@ export component TrayFlyoutWindow inherits Window {
     in-out property <bool> cp-enabled: true;
     in-out property <bool> ruler-enabled: true;
     in-out property <bool> sg-enabled: true;
-    in-out property <bool> crop-enabled;
+    in property <bool> ocr-enabled;
 
     callback sort-changed(bool);
     callback launch-color-picker();
     callback launch-ruler();
     callback launch-shortcut-guide();
-    callback launch-crop-and-lock();
+    callback launch-text-extractor();
     callback open-general-settings();
     callback utility-toggled(Utility, bool);
 
@@ -134,10 +134,10 @@ export component TrayFlyoutWindow inherits Window {
                             label: I18n.mod-sg;
                             clicked => { root.launch-shortcut-guide(); }
                         }
-                        if root.crop-enabled: QuickAccessTile {
-                            icon: @image-url("../assets/icons/crop_and_lock.png");
-                            label: I18n.mod-crop;
-                            clicked => { root.launch-crop-and-lock(); }
+                        if root.ocr-enabled: QuickAccessTile {
+                            icon: @image-url("../assets/icons/text_extractor.png");
+                            label: I18n.mod-ocr;
+                            clicked => { root.launch-text-extractor(); }
                         }
                     }
                 }

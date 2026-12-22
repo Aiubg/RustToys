@@ -15,8 +15,6 @@ use windows::core::{Result, w};
 pub(crate) const COMMAND: u32 = WM_APP + 1;
 pub(crate) const STOP: u32 = WM_APP + 2;
 
-// Post to an HWND so commands can also reach the crop worker inside Win32's
-// modal move/size loop. Only the owning thread touches the receiver and UI.
 pub(crate) struct GuiThread<T>(Mutex<Option<Worker<T>>>);
 
 struct Worker<T> {

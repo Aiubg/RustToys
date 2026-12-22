@@ -21,11 +21,12 @@ import { BorderPicker } from "border_picker.slint";
 import { ColorEditorWindow } from "color_editor.slint";
 import { TrayFlyoutWindow } from "tray_flyout.slint";
 import { ConflictsWindow } from "conflicts.slint";
-import { AwakeSettings, CropAndLockSettings, MouseUtilitiesSettings, CropOverlayWindow } from "new_tools.slint";
+import { AwakeSettings, MouseUtilitiesSettings } from "new_tools.slint";
+import { TextExtractorSettings, TextExtractorWindow } from "text_extractor.slint";
 
 export {
     Theme, I18n, RulerToolbarWindow, RulerWindow, RulerMark,
-    ShortcutGuideWindow, ShortcutGuideItem, CropOverlayWindow,
+    ShortcutGuideWindow, ShortcutGuideItem, TextExtractorWindow,
     BorderPicker, ColorEditorWindow, TrayFlyoutWindow, ConflictsWindow,
     ColorFormatRow, HistorySwatch, ShadeItem, SearchHit,
     ConflictGroupItem, ConflictModuleEntry, Utility, UtilityEntry
@@ -153,7 +154,7 @@ export component MainWindow inherits Window {
     background: Theme.bg-chrome;
 
     // Navigation: 0=Home, 1=General, 2=Window Pinner, 3=Color Picker, 4=Screen Ruler, 5=Shortcut Guide
-    // 6=Awake, 7=Crop And Lock, 8=Mouse Utilities
+    // 6=Awake, 7=Text Extractor, 8=Mouse Utilities
     in-out property <int> active-page: 0;
     in-out property <bool> is-maximized: false;
 
@@ -163,6 +164,7 @@ export component MainWindow inherits Window {
     private property <bool> drawer-open: false;
     changed compact-nav => { root.drawer-open = false; }
     changed active-page => {
+        if (root.active-page == 7) { root.ocr-load-languages(); }
         content-scroll.content-y = 0px;
         if (root.active-page != 8) { root.mouse-section = 0; }
         root.drawer-open = false;
@@ -198,14 +200,14 @@ export component MainWindow inherits Window {
     in-out property <bool> grp-system-open: false;
     in-out property <bool> grp-window-open: false;
     in-out property <bool> grp-input-open: false;
-    private property <bool> system-page: active-page >= 3 && active-page <= 6;
-    private property <bool> window-page: active-page == 2 || active-page == 7;
+    private property <bool> system-page: active-page >= 3 && active-page <= 7;
+    private property <bool> window-page: active-page == 2;
     private property <bool> input-page: active-page == 8;
 
     pure function group-open(page: int) -> bool {
-        if (page == 2 || page == 7) { return root.grp-window-open; }
+        if (page == 2) { return root.grp-window-open; }
         if (page == 8) { return root.grp-input-open; }
-        return page >= 3 && page <= 6 && root.grp-system-open;
+        return page >= 3 && page <= 7 && root.grp-system-open;
     }
 
     // Inline expanders
@@ -271,14 +273,22 @@ export component MainWindow inherits Window {
     in-out property <int> sg-position-idx: 0;
     in-out property <string> sg-excluded-text: "";
 
-    // Awake and Crop And Lock
+    in-out property <bool> ocr-enabled;
+    in property <[string]> ocr-keys;
+    in property <[string]> ocr-languages;
+    in property <[string]> ocr-tags;
+    in-out property <int> ocr-language;
+    in-out property <int> ocr-mode;
+    callback ocr-changed();
+    callback ocr-load-languages();
+    callback ocr-launch();
+
+    // Awake
     in-out property <bool> awake-enabled;
     in-out property <int> awake-mode;
     in-out property <bool> awake-keep-screen-on;
     in-out property <int> awake-hours;
     in-out property <int> awake-minutes;
-    in-out property <bool> crop-enabled;
-    in-out property <[string]> crop-keys;
 
     // Mouse Utilities
     in-out property <bool> fmm-enabled;
@@ -324,7 +334,7 @@ export component MainWindow inherits Window {
         else if (tool == Utility.ruler) { root.navigate(4); }
         else if (tool == Utility.shortcut-guide) { root.navigate(5); }
         else if (tool == Utility.awake) { root.navigate(6); }
-        else if (tool == Utility.crop-and-lock) { root.navigate(7); }
+        else if (tool == Utility.text-extractor) { root.navigate(7); }
         else {
             root.mouse-section = tool == Utility.find-my-mouse ? 1 : tool == Utility.highlighter ? 2 : 3;
             root.navigate(8);
@@ -332,7 +342,7 @@ export component MainWindow inherits Window {
     }
 
     private property <bool> has-tool-shortcut: aot-enabled || cp-enabled || ruler-enabled
-        || sg-enabled || crop-enabled || hl-enabled || ch-enabled;
+        || sg-enabled || hl-enabled || ch-enabled || ocr-enabled;
 
     // Window Control Callbacks
     callback drag-window();
@@ -348,8 +358,6 @@ export component MainWindow inherits Window {
     callback aot-changed();
     callback open-color-picker-flyout(int, length, length);
     callback awake-changed();
-    callback crop-changed();
-    callback crop-launch();
     callback mouse-changed();
     callback ruler-launch();
     callback ruler-changed();
@@ -362,7 +370,7 @@ export component MainWindow inherits Window {
     callback cp-launch-picker();
     callback open-conflicts-window();
 
-    // Hotkey IDs: 0=Pinner, 1=Picker, 2=Ruler, 3=Guide, 4=Crop, 5=Highlighter, 6=Crosshairs, 7=Wrap
+    // Hotkey IDs: 0=Pinner, 1=Picker, 2=Ruler, 3=Guide, 4=Highlighter, 5=Crosshairs, 6=Text Extractor
     callback open-hotkey-dialog(int);
     callback hotkey-dialog-reset();
     callback hotkey-dialog-clear();
@@ -659,7 +667,7 @@ export component MainWindow inherits Window {
                                 }
                                 system-items := NavChildren {
                                     expanded: root.grp-system-open;
-                                    count: 4;
+                                    count: 5;
                                     gap: nav-scroll.row-gap;
                                     NavChildItem {
                                         icon: @image-url("../assets/icons/color_picker.png");
@@ -685,6 +693,12 @@ export component MainWindow inherits Window {
                                         active: root.active-page == 6;
                                         clicked => { root.navigate(6); }
                                     }
+                                    NavChildItem {
+                                        icon: @image-url("../assets/icons/text_extractor.png");
+                                        label: I18n.mod-ocr;
+                                        active: root.active-page == 7;
+                                        clicked => { root.navigate(7); }
+                                    }
                                 }
 
                                 window-nav := NavGroupHeader {
@@ -695,19 +709,13 @@ export component MainWindow inherits Window {
                                 }
                                 window-items := NavChildren {
                                     expanded: root.grp-window-open;
-                                    count: 2;
+                                    count: 1;
                                     gap: nav-scroll.row-gap;
                                     NavChildItem {
                                         icon: @image-url("../assets/icons/always_on_top.png");
                                         label: I18n.mod-aot;
                                         active: root.active-page == 2;
                                         clicked => { root.navigate(2); }
-                                    }
-                                    NavChildItem {
-                                        icon: @image-url("../assets/icons/crop_and_lock.png");
-                                        label: I18n.mod-crop;
-                                        active: root.active-page == 7;
-                                        clicked => { root.navigate(7); }
                                     }
                                 }
 
@@ -743,8 +751,7 @@ export component MainWindow inherits Window {
                         property <bool> moving;
                         property <length> header-y: root.system-page ? system-nav.y
                             : root.window-page ? window-nav.y : input-nav.y;
-                        property <int> child-row: root.system-page ? root.active-page - 2
-                            : root.active-page == 7 ? 2 : 1;
+                        property <int> child-row: root.system-page ? root.active-page - 2 : 1;
                         property <length> target: root.active-page == 0 ? home-nav.y
                             : root.active-page == 1 ? general-nav.y
                             : nav-scroll.y + nav-scroll.content-y + header-y
@@ -842,7 +849,8 @@ export component MainWindow inherits Window {
                                         : root.active-page == 4 ? I18n.mod-ruler
                                         : root.active-page == 5 ? I18n.mod-sg
                                         : root.active-page == 6 ? I18n.mod-awake
-                                        : root.active-page == 7 ? I18n.mod-crop : I18n.mod-mouse;
+                                        : root.active-page == 7 ? I18n.mod-ocr
+                                        : I18n.mod-mouse;
                                     color: Theme.text-primary;
                                     font-size: Theme.title;
                                     font-weight: Theme.title-weight;
@@ -1030,10 +1038,10 @@ export component MainWindow inherits Window {
                                                                     label: I18n.mod-sg;
                                                                     clicked => { root.sg-launch(); }
                                                                 }
-                                                                if root.crop-enabled: QuickAccessTile {
-                                                                    icon: @image-url("../assets/icons/crop_and_lock.png");
-                                                                    label: I18n.mod-crop;
-                                                                    clicked => { root.crop-launch(); }
+                                                                if root.ocr-enabled: QuickAccessTile {
+                                                                    icon: @image-url("../assets/icons/text_extractor.png");
+                                                                    label: I18n.mod-ocr;
+                                                                    clicked => { root.ocr-launch(); }
                                                                 }
                                                             }
                                                         }
@@ -1086,10 +1094,10 @@ export component MainWindow inherits Window {
                                                                 label: I18n.home-activate-sg;
                                                                 keys: root.sg-keys;
                                                             }
-                                                            if root.crop-enabled: HomeShortcutRow {
-                                                                icon: @image-url("../assets/icons/crop_and_lock.png");
-                                                                label: I18n.home-activate-crop;
-                                                                keys: root.crop-keys;
+                                                            if root.ocr-enabled: HomeShortcutRow {
+                                                                icon: @image-url("../assets/icons/text_extractor.png");
+                                                                label: I18n.ocr-activate;
+                                                                keys: root.ocr-keys;
                                                             }
                                                             if root.hl-enabled: HomeShortcutRow {
                                                                 icon: @image-url("../assets/icons/mouse_highlighter.png");
@@ -1491,13 +1499,15 @@ export component MainWindow inherits Window {
                                             }
                                         }
 
-                                        // Page 7: Crop And Lock
                                         if root.active-page == 7: PageContainer {
-                                            CropAndLockSettings {
-                                                enabled <=> root.crop-enabled;
-                                                keys: root.crop-keys;
-                                                shortcut => { root.open-hotkey-dialog(4); }
-                                                save => { root.crop-changed(); }
+                                            TextExtractorSettings {
+                                                enabled <=> root.ocr-enabled;
+                                                keys: root.ocr-keys;
+                                                languages: root.ocr-languages;
+                                                language <=> root.ocr-language;
+                                                mode <=> root.ocr-mode;
+                                                shortcut => { root.open-hotkey-dialog(6); }
+                                                save => { root.ocr-changed(); }
                                             }
                                         }
 

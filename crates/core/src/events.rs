@@ -6,9 +6,9 @@ pub enum ModuleId {
     ColorPicker,
     ScreenRuler,
     ShortcutGuide,
-    CropAndLock,
     MouseHighlighter,
     MouseCrosshairs,
+    TextExtractor,
 }
 
 #[derive(Debug, Clone)]
@@ -18,7 +18,7 @@ pub enum AppEvent {
     /// Show or focus main settings dashboard window.
     ShowMainWindow,
     /// Navigate to a page (0=Home, 1=General, 2=Window Pinner, 3=Color Picker,
-    /// 4=Screen Ruler, 5=Shortcut Guide, 6=Awake, 7=Crop And Lock, 8=Mouse Utilities).
+    /// 4=Screen Ruler, 5=Shortcut Guide, 6=Awake, 7=Text Extractor, 8=Mouse Utilities).
     ShowMainWindowPage(i32),
     /// Toggle the tray quick-access flyout near the system tray.
     ToggleTrayFlyout,
@@ -26,8 +26,6 @@ pub enum AppEvent {
     LaunchColorPicker,
     /// Open or toggle the Shortcut Guide overlay from Quick Access.
     LaunchShortcutGuide,
-    /// Start selecting a region for a live Crop And Lock thumbnail.
-    LaunchCropAndLock,
     /// Open the Shortcut Guide overlay after holding the Windows key.
     HoldWinShowGuide,
     /// Show or hide taskbar numbers when the Windows key is held or released.

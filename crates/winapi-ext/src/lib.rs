@@ -2,7 +2,6 @@ pub mod autostart;
 pub mod awake;
 pub mod bitmap;
 pub mod clipboard;
-pub mod crop_and_lock;
 mod gui_thread;
 pub mod hotkey;
 pub mod instance;
@@ -10,6 +9,7 @@ pub mod mouse_utils;
 pub mod screen;
 pub mod shortcut_guide;
 pub mod sound;
+pub mod text_extractor;
 pub mod theme;
 pub mod window;
 

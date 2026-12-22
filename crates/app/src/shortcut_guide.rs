@@ -124,10 +124,7 @@ fn activation(module: ModuleId) -> (&'static str, Labels) {
         ModuleId::ColorPicker => ("app.cp", ("Pick screen color", "拾取屏幕颜色")),
         ModuleId::ScreenRuler => ("app.ruler", ("Start measuring", "开始度量")),
         ModuleId::ShortcutGuide => ("app.sg", ("Open Shortcut Guide", "打开快捷键指南")),
-        ModuleId::CropAndLock => (
-            "app.crop",
-            ("Crop and lock active window", "裁剪并锁定活动窗口"),
-        ),
+        ModuleId::TextExtractor => ("app.ocr", ("Extract text from screen", "提取屏幕文字")),
         ModuleId::MouseHighlighter => (
             "app.mouse.hl",
             ("Toggle Mouse Highlighter", "切换鼠标荧光笔"),

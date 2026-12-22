@@ -2,10 +2,10 @@
 
 mod border_picker;
 mod combo;
-mod crop_and_lock;
 mod hotkey_dialog;
 mod ruler;
 mod shortcut_guide;
+mod text_extractor;
 mod tray;
 mod utilities;
 
@@ -27,7 +27,6 @@ use rusttoys_ui::{
 use rusttoys_winapi::autostart::{is_autostart_enabled, set_autostart};
 use rusttoys_winapi::awake::AwakeController;
 use rusttoys_winapi::clipboard::copy_text_to_clipboard;
-use rusttoys_winapi::crop_and_lock::CropThumbnailManager;
 use rusttoys_winapi::hotkey::{
     HotkeyManager, is_known_windows_system_hotkey, stop_hotkey_recording,
 };
@@ -65,6 +64,7 @@ const COLOR_EDITOR_H: i32 = 368;
 const WIN_SHORTCUTS_DOCS_URL: &str = "https://support.microsoft.com/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec";
 
 thread_local! {
+    static CREATING_OVERLAY: Cell<Option<rusttoys_winapi::screen::Display>> = const { Cell::new(None) };
     static FLYOUT_LAST_CLOSED: Cell<Option<Instant>> = const { Cell::new(None) };
     static UI_MAIN_SLOT: Rc<RefCell<Option<MainWindow>>> = Rc::default();
     static UI_EDITOR_SLOT: Rc<RefCell<Option<ColorEditorWindow>>> = Rc::default();
@@ -87,14 +87,12 @@ fn module_hotkeys(cfg: &AppConfig) -> [(ModuleId, bool, &HotkeySpec); 7] {
     let cp = &cfg.color_picker;
     let ruler = &cfg.screen_ruler;
     let sg = &cfg.shortcut_guide;
-    let crop = &cfg.crop_and_lock;
     let m = &cfg.mouse_utilities;
     [
         (ModuleId::AlwaysOnTop, aot.enabled, &aot.hotkey),
         (ModuleId::ColorPicker, cp.enabled, &cp.hotkey),
         (ModuleId::ScreenRuler, ruler.enabled, &ruler.hotkey),
         (ModuleId::ShortcutGuide, sg.enabled, &sg.hotkey),
-        (ModuleId::CropAndLock, crop.enabled, &crop.hotkey),
         (
             ModuleId::MouseHighlighter,
             m.highlighter_enabled,
@@ -105,6 +103,11 @@ fn module_hotkeys(cfg: &AppConfig) -> [(ModuleId, bool, &HotkeySpec); 7] {
             m.crosshairs_enabled,
             &m.crosshairs_hotkey,
         ),
+        (
+            ModuleId::TextExtractor,
+            cfg.text_extractor.enabled,
+            &cfg.text_extractor.hotkey,
+        ),
     ]
 }
 
@@ -114,9 +117,9 @@ fn module_name(index: i32) -> (&'static str, &'static str) {
         1 => ("Color Picker", "颜色选取器"),
         2 => ("Screen Ruler", "屏幕标尺"),
         3 => ("Shortcut Guide", "快捷键指南"),
-        4 => ("Crop And Lock", "窗口裁剪器"),
-        5 => ("Mouse Highlighter", "鼠标荧光笔"),
-        6 => ("Mouse Pointer Crosshairs", "鼠标指针十字准星"),
+        4 => ("Mouse Highlighter", "鼠标荧光笔"),
+        5 => ("Mouse Pointer Crosshairs", "鼠标指针十字准星"),
+        6 => ("Text Extractor", "文本提取器"),
         _ => unreachable!("unknown module index"),
     }
 }
@@ -124,10 +127,28 @@ fn module_name(index: i32) -> (&'static str, &'static str) {
 fn module_page(index: i32) -> i32 {
     match index {
         0..=3 => 2 + index,
-        4 => 7,
-        5..=6 => 8,
+        4..=5 => 8,
+        6 => 7,
         _ => unreachable!("unknown module index {index}"),
     }
+}
+
+fn new_overlay<T: ComponentHandle>(
+    display: rusttoys_winapi::screen::Display,
+    create: fn() -> Result<T, slint::PlatformError>,
+) -> Result<T, slint::PlatformError> {
+    CREATING_OVERLAY.set(Some(display));
+    let view = create().inspect(|view| {
+        // Set the logical geometry before Winit reports this monitor's DPI.
+        view.window()
+            .dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
+                scale_factor: display.scale,
+            });
+        view.window()
+            .set_size(slint::PhysicalSize::new(display.width, display.height));
+    });
+    CREATING_OVERLAY.set(None);
+    view
 }
 
 fn hide_window(window: &impl ComponentHandle) {
@@ -148,7 +169,6 @@ pub(crate) struct SharedAppState {
     aot: Arc<AlwaysOnTopModule>,
     color_picker: Arc<ColorPickerModule>,
     awake: AwakeController,
-    crop_and_lock: CropThumbnailManager,
     mouse_utils: Arc<MouseUtilitiesEngine>,
     hotkeys: HotkeyManager,
     gestures: KeyboardGestures,
@@ -360,13 +380,12 @@ fn populate_utilities(win: &TrayFlyoutWindow, state: &SharedAppState) {
     win.set_cp_enabled(cfg.color_picker.enabled);
     win.set_ruler_enabled(cfg.screen_ruler.enabled);
     win.set_sg_enabled(cfg.shortcut_guide.enabled);
-    win.set_crop_enabled(cfg.crop_and_lock.enabled);
+    win.set_ocr_enabled(cfg.text_extractor.enabled);
 }
 
 pub(crate) fn sync_all_windows_appearance_and_state(state: &Arc<SharedAppState>) {
     shortcut_guide::sync_if_open(state);
     let dark = state.resolve_dark_theme();
-    state.crop_and_lock.sync_theme(dark);
     let en = state.resolve_english();
 
     UI_TRAY_HANDLE.with(|c| {
@@ -607,11 +626,11 @@ fn search_settings(query: &str, is_en: bool) -> ModelRc<SearchHit> {
             6,
         ),
         (
-            "窗口裁剪器",
-            "Crop And Lock",
-            "窗口裁剪器",
-            "Crop And Lock",
-            "裁剪 锁定 窗口 缩略图 快捷键 crop and lock window thumbnail shortcut hotkey",
+            "文本提取器",
+            "Text Extractor",
+            "文本提取器",
+            "Text Extractor",
+            "屏幕 文字 识别 截图 框选 复制 语言 表格 快捷键 ocr text extractor screen copy language table shortcut",
             7,
         ),
         (
@@ -763,6 +782,7 @@ fn populate_main_window(win: &MainWindow, state: &Arc<SharedAppState>) {
     win.set_ruler_units(r.units as i32);
     win.set_ruler_feet(r.feet);
     win.set_ruler_color(rgb_to_slint(r.line_color));
+    text_extractor::populate(win, &cfg.text_extractor);
 
     // Shortcut Guide
     let sg = &cfg.shortcut_guide;
@@ -792,11 +812,6 @@ fn populate_main_window(win: &MainWindow, state: &Arc<SharedAppState>) {
     win.set_awake_keep_screen_on(awake.keep_screen_on);
     win.set_awake_hours(awake.interval_hours as i32);
     win.set_awake_minutes(awake.interval_minutes as i32);
-
-    // Crop And Lock
-    let crop = &cfg.crop_and_lock;
-    win.set_crop_enabled(crop.enabled);
-    win.set_crop_keys(hotkey_to_key_model(crop.hotkey.modifiers, crop.hotkey.vk));
 
     // Mouse Utilities
     let m = &cfg.mouse_utilities;
@@ -882,6 +897,7 @@ fn open_or_focus_main_window(
     win.on_sort_changed(move |v| set_utilities_sort(&st, v));
     let st = Arc::clone(state);
     win.on_utility_toggled(move |tool, enabled| utilities::toggle(&st, tool, enabled));
+    text_extractor::install(&win, state);
     populate_main_window(&win, state);
     if let Some(p) = target_page {
         win.set_active_page(p);
@@ -1093,21 +1109,6 @@ fn open_or_focus_main_window(
             awake.interval_minutes = w.get_awake_minutes().clamp(0, 55) as u32;
             st.save_and_apply(cfg);
             notify_module_changed(&w, &st);
-        });
-    }
-    {
-        let st = Arc::clone(state);
-        let weak = win.as_weak();
-        win.on_crop_changed(move || {
-            let Some(w) = weak.upgrade() else { return };
-            let mut cfg = st.config.read().clone();
-            cfg.crop_and_lock.enabled = w.get_crop_enabled();
-            st.save_and_apply(cfg);
-            notify_module_changed(&w, &st);
-        });
-        let tx = state.event_tx.clone();
-        win.on_crop_launch(move || {
-            let _ = tx.send(AppEvent::LaunchCropAndLock);
         });
     }
     {
@@ -1335,7 +1336,7 @@ fn toggle_or_open_tray_flyout(
     win.on_open_general_settings(launch(AppEvent::ShowMainWindowPage(1)));
     win.on_launch_ruler(launch(AppEvent::HotkeyTriggered(ModuleId::ScreenRuler)));
     win.on_launch_shortcut_guide(launch(AppEvent::LaunchShortcutGuide));
-    win.on_launch_crop_and_lock(launch(AppEvent::LaunchCropAndLock));
+    win.on_launch_text_extractor(launch(AppEvent::HotkeyTriggered(ModuleId::TextExtractor)));
 
     if auto_dismiss {
         let opened_at = Instant::now();
@@ -1744,12 +1745,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .with_winit_window_attributes_hook(|attrs| {
-            if let Some((x, y, w, h)) = ruler::CREATING_OVERLAY.get() {
+            if let Some(display) = CREATING_OVERLAY.get() {
                 // Leave the desktop visible until the first opaque frame is ready.
                 return attrs
                     .with_class_name(rusttoys_winapi::screen::OVERLAY_CLASS)
-                    .with_position(slint::winit_030::winit::dpi::PhysicalPosition::new(x, y))
-                    .with_inner_size(slint::winit_030::winit::dpi::PhysicalSize::new(w, h))
+                    .with_position(slint::winit_030::winit::dpi::PhysicalPosition::new(
+                        display.x, display.y,
+                    ))
+                    .with_inner_size(slint::winit_030::winit::dpi::PhysicalSize::new(
+                        display.width,
+                        display.height,
+                    ))
                     .with_decorations(false)
                     .with_transparent(true)
                     .with_corner_preference(CornerPreference::DoNotRound)
@@ -1785,7 +1791,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         aot,
         color_picker,
         awake: AwakeController::start(),
-        crop_and_lock: CropThumbnailManager::start()?,
         gestures: KeyboardGestures::start(event_tx.clone(), mouse_utils.clone())?,
         mouse_utils,
         hotkeys,
@@ -1890,14 +1895,9 @@ fn dispatch(state: &Arc<SharedAppState>, event: AppEvent) -> Result<(), slint::E
             ruler::toggle(cfg, st.resolve_english(), st.resolve_dark_theme());
         })?,
         HotkeyTriggered(ShortcutGuide) => ui(|st| shortcut_guide::toggle(st, true))?,
+        HotkeyTriggered(TextExtractor) => ui(text_extractor::toggle)?,
         LaunchShortcutGuide => ui(|st| shortcut_guide::toggle(st, false))?,
         HoldWinShowGuide => ui(|st| shortcut_guide::show(st, true))?,
-        HotkeyTriggered(CropAndLock) => ui(crop_and_lock::start)?,
-        LaunchCropAndLock => ui(|st| {
-            // Let the flyout disappear before capturing the desktop.
-            let st = Arc::clone(st);
-            Timer::single_shot(Duration::from_millis(50), move || crop_and_lock::start(&st));
-        })?,
         ShowTaskbarIndicators(true) => state.taskbar_badges.show(state.resolve_dark_theme()),
         ShowTaskbarIndicators(false) => state.taskbar_badges.hide(),
         ToggleTrayFlyout => {
@@ -1925,12 +1925,11 @@ fn dispatch(state: &Arc<SharedAppState>, event: AppEvent) -> Result<(), slint::E
             state.aot.shutdown();
             state.color_picker.shutdown();
             state.awake.shutdown();
-            state.crop_and_lock.shutdown();
             state.mouse_utils.shutdown();
             state.hotkeys.stop();
             slint::invoke_from_event_loop(|| {
                 shortcut_guide::close();
-                crop_and_lock::cancel();
+                text_extractor::close();
                 if let Err(error) = slint::quit_event_loop() {
                     show_error(error);
                 }

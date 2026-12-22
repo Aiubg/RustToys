@@ -12,11 +12,11 @@ component ProgramSwitch inherits Rectangle {
     private property <Utility> tool: entry.tool;
     out property <string> label: tool == Utility.awake ? I18n.mod-awake
         : tool == Utility.color-picker ? I18n.mod-cp
-        : tool == Utility.crop-and-lock ? I18n.mod-crop
         : tool == Utility.find-my-mouse ? I18n.mod-find-my-mouse
         : tool == Utility.highlighter ? I18n.mod-mouse-highlighter
         : tool == Utility.crosshairs ? I18n.mod-mouse-crosshairs
         : tool == Utility.ruler ? I18n.mod-ruler
+        : tool == Utility.text-extractor ? I18n.mod-ocr
         : tool == Utility.shortcut-guide ? I18n.mod-sg : I18n.mod-aot;
 
     Image {
@@ -27,11 +27,11 @@ component ProgramSwitch inherits Rectangle {
         image-fit: contain;
         source: root.tool == Utility.awake ? @image-url("../assets/icons/awake.png")
             : root.tool == Utility.color-picker ? @image-url("../assets/icons/color_picker.png")
-            : root.tool == Utility.crop-and-lock ? @image-url("../assets/icons/crop_and_lock.png")
             : root.tool == Utility.find-my-mouse ? @image-url("../assets/icons/find_my_mouse.png")
             : root.tool == Utility.highlighter ? @image-url("../assets/icons/mouse_highlighter.png")
             : root.tool == Utility.crosshairs ? @image-url("../assets/icons/mouse_crosshairs.png")
             : root.tool == Utility.ruler ? @image-url("../assets/icons/screen_ruler.png")
+            : root.tool == Utility.text-extractor ? @image-url("../assets/icons/text_extractor.png")
             : root.tool == Utility.shortcut-guide ? @image-url("../assets/icons/shortcut_guide.png")
             : @image-url("../assets/icons/always_on_top.png");
     }

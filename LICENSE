@@ -22,6 +22,9 @@ SOFTWARE.
 
 ---
 
+Text Extractor preprocessing and formatting adapted from Microsoft PowerToys
+https://github.com/microsoft/PowerToys/tree/v0.102.3101/src/modules/PowerOCR/PowerOCR.Core
+
 Ruler toolbar vector paths in crates/ui/ui/ruler.slint from Microsoft PowerToys
 https://github.com/microsoft/PowerToys/blob/8aa24f6ae3efb18decac730003f4dd93c810cf7d/src/modules/MeasureTool/MeasureToolUI/MeasureToolXAML/MainWindow.xaml
 

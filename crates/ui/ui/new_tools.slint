@@ -103,35 +103,6 @@ export component AwakeSettings inherits VerticalLayout {
     }
 }
 
-export component CropAndLockSettings inherits VerticalLayout {
-    in-out property <bool> enabled;
-    in property <[string]> keys;
-    callback shortcut();
-    callback save();
-
-    spacing: 4px;
-    ToolHeader {
-        illustration: @image-url("../assets/modules/crop_and_lock.png");
-        description: I18n.crop-hero-desc;
-    }
-    EnableModuleCard {
-        icon: @image-url("../assets/icons/crop_and_lock.png");
-        label: I18n.crop-enable-label;
-        checked <=> root.enabled;
-        toggled => { root.save(); }
-    }
-    DisabledSection {
-        enabled: root.enabled;
-        SectionTitle { text: I18n.sec-activation; }
-        ShortcutSettingCard {
-            description: I18n.crop-hk-desc;
-            module-enabled: root.enabled;
-            keys: root.keys;
-            clicked => { root.shortcut(); }
-        }
-    }
-}
-
 component MouseSection inherits VerticalLayout {
     in property <image> icon;
     in property <string> title;
@@ -414,7 +385,7 @@ export component MouseUtilitiesSettings inherits VerticalLayout {
             description: I18n.hl-hk-desc;
             module-enabled: root.hl-enabled;
             keys: root.hl-keys;
-            clicked => { root.edit-hotkey(5); }
+            clicked => { root.edit-hotkey(4); }
         }
         SettingsExpander {
             expanded: false;
@@ -536,7 +507,7 @@ export component MouseUtilitiesSettings inherits VerticalLayout {
             description: I18n.ch-hk-desc;
             module-enabled: root.ch-enabled;
             keys: root.ch-keys;
-            clicked => { root.edit-hotkey(6); }
+            clicked => { root.edit-hotkey(5); }
         }
         SettingsExpander {
             expanded: false;
@@ -575,127 +546,6 @@ export component MouseUtilitiesSettings inherits VerticalLayout {
                 value <=> root.ch-center-radius;
                 edited => { root.save(); }
             }
-        }
-    }
-}
-
-component OverlayPill inherits Rectangle {
-    in property <string> label;
-    width: caption.preferred-width + 28px;
-    height: 32px;
-    border-radius: 16px;
-    background: Theme.bg-flyout;
-    border-width: 1px;
-    border-color: Theme.border-card;
-    drop-shadow-blur: 10px;
-    drop-shadow-offset-y: 2px;
-    drop-shadow-color: #00000030;
-    caption := Text {
-        text: root.label;
-        font-size: Theme.body;
-        color: Theme.text-primary;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-}
-
-export component CropOverlayWindow inherits Window {
-    title: I18n.mod-crop;
-    icon: @image-url("../assets/icons/crop_and_lock.png");
-    no-frame: true;
-    always-on-top: true;
-    background: #000000;
-    default-font-family: Theme.font;
-    default-font-weight: Theme.body-weight;
-
-    in property <image> desktop;
-    in property <length> target-x;
-    in property <length> target-y;
-    in property <length> target-w;
-    in property <length> target-h;
-    in property <bool> dragging: false;
-    in property <length> sel-x;
-    in property <length> sel-y;
-    in property <length> sel-w;
-    in property <length> sel-h;
-    in property <string> sel-label: "";
-    callback pointer(int, length, length);
-
-    Image {
-        source: root.desktop;
-        width: parent.width;
-        height: parent.height;
-        image-fit: fill;
-        image-rendering: pixelated;
-    }
-
-    // Clip the four dimmed strips to this monitor when a window spans displays.
-    private property <length> x1: clamp(root.target-x, 0px, root.width);
-    private property <length> y1: clamp(root.target-y, 0px, root.height);
-    private property <length> x2: clamp(root.target-x + root.target-w, root.x1, root.width);
-    private property <length> y2: clamp(root.target-y + root.target-h, root.y1, root.height);
-    Rectangle {
-        x: 0px; y: 0px; width: root.width; height: root.y1;
-        background: #00000066;
-    }
-    Rectangle {
-        x: 0px; y: root.y2; width: root.width; height: root.height - root.y2;
-        background: #00000066;
-    }
-    Rectangle {
-        x: 0px; y: root.y1; width: root.x1; height: root.y2 - root.y1;
-        background: #00000066;
-    }
-    Rectangle {
-        x: root.x2; y: root.y1; width: root.width - root.x2; height: root.y2 - root.y1;
-        background: #00000066;
-    }
-    Rectangle {
-        x: root.target-x;
-        y: root.target-y;
-        width: root.target-w;
-        height: root.target-h;
-        border-width: 1px;
-        border-color: Theme.accent;
-    }
-    OverlayPill {
-        x: (root.width - self.width) / 2;
-        y: 16px;
-        label: I18n.crop-overlay-hint;
-    }
-    if root.dragging: Rectangle {
-        x: root.sel-x;
-        y: root.sel-y;
-        width: root.sel-w;
-        height: root.sel-h;
-        border-width: 2px;
-        border-color: Theme.accent;
-        background: Theme.accent.with-alpha(0.12);
-    }
-    if root.dragging && root.sel-label != "": OverlayPill {
-        x: clamp(root.sel-x + (root.sel-w - self.width) / 2, 8px, root.width - self.width - 8px);
-        y: root.sel-y + root.sel-h + self.height + 16px <= root.height
-            ? root.sel-y + root.sel-h + 8px : max(8px, root.sel-y - self.height - 8px);
-        label: root.sel-label;
-    }
-
-    forward-focus: keys;
-    keys := FocusScope {
-        key-pressed(event) => {
-            if (event.text == Key.Escape) {
-                root.pointer(3, surface.mouse-x, surface.mouse-y);
-                return accept;
-            }
-            reject
-        }
-    }
-    surface := TouchArea {
-        mouse-cursor: crosshair;
-        pointer-event(ev) => {
-            if (ev.kind == PointerEventKind.move) { root.pointer(0, self.mouse-x, self.mouse-y); }
-            if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) { root.pointer(1, self.mouse-x, self.mouse-y); }
-            if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.up) { root.pointer(2, self.mouse-x, self.mouse-y); }
-            if (ev.button == PointerEventButton.right && ev.kind == PointerEventKind.down) { root.pointer(3, self.mouse-x, self.mouse-y); }
         }
     }
 }
