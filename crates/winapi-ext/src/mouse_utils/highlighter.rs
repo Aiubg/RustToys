@@ -1,3 +1,4 @@
+use super::gpu_spotlight::SpotlightSurface;
 use super::overlay::{Layer, Mask};
 use crate::window::popup_monitor;
 use rusttoys_core::{HighlightMode, MouseUtilitiesSettings as Settings};
@@ -28,6 +29,7 @@ pub(super) struct Highlighter {
     pressed: [Option<Press>; 2],
     trails: Vec<Trail>,
     background: Layer,
+    spotlight: SpotlightSurface,
     // Current spotlight aperture, starting value and transition time.
     aperture: f32,
     transition: Option<(f32, Instant)>,
@@ -117,13 +119,12 @@ impl Highlighter {
 
     pub(super) fn motion(&mut self, cfg: &Settings, pt: POINT) {
         self.pointer = pt;
-        if cfg.highlighter_mode == HighlightMode::Spotlight {
-            // Limit full-desktop updates to one per frame, even with a high-polling mouse.
-            self.dirty = true;
-        } else if self.held()
+        if cfg.highlighter_mode == HighlightMode::Spotlight
+            || self.held()
             || (cfg.highlighter_mode == HighlightMode::Circle && cfg.highlighter_always_opacity > 0)
         {
             self.draw_pointer(cfg, Instant::now());
+            self.dirty = false;
         }
     }
 
@@ -174,11 +175,12 @@ impl Highlighter {
                     radius: radius * self.aperture,
                     opacity: cfg.highlighter_opacity,
                 };
-                self.background
-                    .spotlight(mask, super::input::desktop(), pt, 1.);
+                self.background.hide();
+                self.spotlight.draw(mask, super::input::desktop(), pt, 1.);
                 return;
             }
             HighlightMode::Circle if !held && cfg.highlighter_always_opacity > 0 => {
+                self.spotlight.hide();
                 self.background.highlight(
                     cfg.highlighter_always_color,
                     pt,
@@ -187,7 +189,10 @@ impl Highlighter {
                     1.,
                 );
             }
-            _ => self.background.hide(),
+            _ => {
+                self.spotlight.hide();
+                self.background.hide();
+            }
         }
         for (button, press) in self.pressed.iter_mut().enumerate() {
             let Some(press) = press else { continue };

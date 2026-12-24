@@ -188,6 +188,7 @@ export component FluentSlider inherits Rectangle {
             border-radius: self.width / 2;
             background: ta.has-hover ? Theme.accent-hover : Theme.accent;
             animate width { duration: Theme.anim-fast; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+            animate background { duration: Theme.anim-fast; }
         }
     }
 
@@ -246,14 +247,14 @@ export component PageContainer inherits Rectangle {
 
     inner := VerticalLayout {
         x: 0px;
-        y: root.entered || !Theme.motion ? 0px : 14px;
+        y: root.entered || !Theme.motion ? 0px : 12px;
         width: parent.width;
         height: self.preferred-height;
         spacing: root.spacing;
         opacity: root.entered || !Theme.motion ? 1.0 : 0.0;
 
-        animate y { duration: Theme.anim-slow; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
-        animate opacity { duration: Theme.anim-normal; easing: ease-out; }
+        animate y { duration: Theme.anim-normal; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+        animate opacity { duration: Theme.anim-fast; easing: ease-out; }
 
         @children
     }
@@ -294,7 +295,9 @@ export component SettingsCard inherits Rectangle {
     callback clicked();
 
     min-height: root.description != "" ? 68px : 60px;
-    background: root.clickable && card-ta.has-hover ? Theme.bg-card-hover : Theme.bg-card;
+    background: root.clickable
+        ? (card-ta.pressed ? Theme.bg-nav-pressed : card-ta.has-hover ? Theme.bg-card-hover : Theme.bg-card)
+        : Theme.bg-card;
     border-radius: Theme.radius-card;
     border-width: 1px;
     border-color: Theme.border-card;
@@ -320,10 +323,12 @@ export component SettingsCard inherits Rectangle {
             horizontal-stretch: 1;
             spacing: 16px;
 
-            if root.glyph != "": FluentIcon {
-                glyph: root.glyph;
-                icon-size: 20px;
-                y: (parent.height - self.height) / 2;
+            if root.glyph != "": VerticalLayout {
+                alignment: center;
+                FluentIcon {
+                    glyph: root.glyph;
+                    icon-size: 20px;
+                }
             }
 
             SettingLabel {
@@ -432,7 +437,7 @@ export component KeycapRow inherits HorizontalLayout {
                 text: key;
                 color: key-layout.ink;
                 font-size: root.setting ? Theme.body : Theme.caption;
-                font-weight: Theme.body-weight;
+                font-weight: Theme.heading-weight;
                 vertical-alignment: center;
                 wrap: no-wrap;
             }
@@ -614,11 +619,19 @@ export component FluentComboBox inherits Rectangle {
     height: 32px;
     border-radius: Theme.radius-control;
     background: ta.pressed ? Theme.bg-nav-pressed
-        : (ta.has-hover ? Theme.bg-nav-hover : (sort-button ? transparent : Theme.bg-input));
+        : (ta.has-hover ? (sort-button ? Theme.bg-nav-hover : Theme.bg-card-hover) : (sort-button ? transparent : Theme.bg-input));
     border-width: sort-button ? 0px : 1px;
     border-color: Theme.border-card;
 
     animate background { duration: Theme.anim-fast; }
+
+    if !sort-button: Rectangle {
+        x: 1px;
+        y: parent.height - 1px;
+        width: parent.width - 2px;
+        height: 1px;
+        background: Theme.border-input-bottom.with-alpha(0.35);
+    }
 
     if sort-button: FluentIcon {
         glyph: Glyphs.sort;
@@ -654,7 +667,7 @@ export component FluentComboBox inherits Rectangle {
 
     ta := TouchArea {
         enabled: root.enabled;
-        mouse-cursor: root.sort-button ? pointer : default;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => {
             if (root.options.length > 0) {
                 root.highlight = -1;
@@ -783,7 +796,8 @@ export component SettingsExpander inherits Rectangle {
     VerticalLayout {
         Rectangle {
             min-height: root.description != "" ? 66px : 58px;
-            background: hdr-ta.has-hover ? Theme.bg-card-hover : transparent;
+            background: hdr-ta.pressed ? Theme.bg-nav-pressed
+                : hdr-ta.has-hover ? Theme.bg-card-hover : transparent;
             animate background { duration: Theme.anim-fast; }
 
             hdr-ta := TouchArea {
@@ -802,10 +816,12 @@ export component SettingsExpander inherits Rectangle {
                     horizontal-stretch: 1;
                     spacing: 16px;
 
-                    if root.glyph != "": FluentIcon {
-                        glyph: root.glyph;
-                        icon-size: 20px;
-                        y: (parent.height - self.height) / 2;
+                    if root.glyph != "": VerticalLayout {
+                        alignment: center;
+                        FluentIcon {
+                            glyph: root.glyph;
+                            icon-size: 20px;
+                        }
                     }
 
                     SettingLabel {
@@ -818,25 +834,31 @@ export component SettingsExpander inherits Rectangle {
                     spacing: root.header-options.length > 0 ? 16px : 14px;
                     alignment: end;
 
-                    if root.show-toggle: FluentToggle {
-                        y: (parent.height - self.height) / 2;
-                        checked <=> root.toggle-checked;
-                        show-label: true;
-                        toggled(v) => { root.toggled(v); }
+                    if root.show-toggle: VerticalLayout {
+                        alignment: center;
+                        FluentToggle {
+                            checked <=> root.toggle-checked;
+                            show-label: true;
+                            toggled(v) => { root.toggled(v); }
+                        }
                     }
 
-                    if root.header-options.length > 0: FluentComboBox {
-                        width: root.header-width;
-                        y: (parent.height - self.height) / 2;
-                        enabled: root.header-control-enabled;
-                        options: root.header-options;
-                        current-index: root.header-index;
-                        selected(i) => { root.header-selected(i); }
+                    if root.header-options.length > 0: VerticalLayout {
+                        alignment: center;
+                        FluentComboBox {
+                            width: root.header-width;
+                            enabled: root.header-control-enabled;
+                            options: root.header-options;
+                            current-index: root.header-index;
+                            selected(i) => { root.header-selected(i); }
+                        }
                     }
 
-                    AnimatedChevron {
-                        y: (parent.height - self.height) / 2;
-                        expanded: root.expanded;
+                    VerticalLayout {
+                        alignment: center;
+                        AnimatedChevron {
+                            expanded: root.expanded;
+                        }
                     }
                 }
             }
@@ -1305,12 +1327,14 @@ export component NavGroupHeader inherits Rectangle {
 
         HorizontalLayout {
             spacing: 16px;
-            Image {
-                source: root.icon;
-                width: 16px;
-                height: 16px;
-                y: (parent.height - self.height) / 2;
-                image-fit: contain;
+            VerticalLayout {
+                alignment: center;
+                Image {
+                    source: root.icon;
+                    width: 16px;
+                    height: 16px;
+                    image-fit: contain;
+                }
             }
             Text {
                 text: root.label;
@@ -1321,10 +1345,12 @@ export component NavGroupHeader inherits Rectangle {
             }
         }
 
-        AnimatedChevron {
-            y: (parent.height - self.height) / 2;
-            expanded: root.expanded;
-            icon-color: Theme.text-primary;
+        VerticalLayout {
+            alignment: center;
+            AnimatedChevron {
+                expanded: root.expanded;
+                icon-color: Theme.text-primary;
+            }
         }
     }
 
@@ -1379,12 +1405,14 @@ export component NavChildItem inherits Rectangle {
         spacing: 16px;
         alignment: start;
 
-        Image {
-            source: root.icon;
-            width: 16px;
-            height: 16px;
-            y: (parent.height - self.height) / 2;
-            image-fit: contain;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.icon;
+                width: 16px;
+                height: 16px;
+                image-fit: contain;
+            }
         }
         Text {
             text: root.label;
@@ -1398,6 +1426,160 @@ export component NavChildItem inherits Rectangle {
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+}
+
+/// Authentic WinUI 3 AutoSuggestBox / Search input with fixed right-aligned action slots
+/// so the clear and search icons never shift or jump as query text changes.
+export component FluentSearchBox inherits Rectangle {
+    in-out property <string> text: "";
+    in property <string> placeholder: "";
+    in property <bool> popup-open: false;
+    out property <bool> input-focused: input.has-focus;
+    callback edited(string);
+    callback cleared();
+    callback submitted();
+    callback activated();
+    callback key-nav(int); // -1=up, 1=down, 2=enter, 3=escape
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    height: 32px;
+    border-top-left-radius: Theme.radius-control;
+    border-top-right-radius: Theme.radius-control;
+    border-bottom-left-radius: root.popup-open ? 0px : Theme.radius-control;
+    border-bottom-right-radius: root.popup-open ? 0px : Theme.radius-control;
+    background: Theme.bg-input;
+    border-width: 1px;
+    border-color: Theme.border-card;
+
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => {
+            input.focus();
+            root.activated();
+        }
+    }
+
+    // Input text slot: reserve fixed right space so clear/search icons never move.
+    Rectangle {
+        x: 11px;
+        y: 0px;
+        width: max(0px, parent.width - 11px - (root.text != "" ? 64px : 36px));
+        height: parent.height;
+        clip: true;
+
+        if root.text == "": Text {
+            x: 0px;
+            width: parent.width;
+            height: parent.height;
+            text: root.placeholder;
+            color: Theme.text-secondary;
+            font-size: Theme.body;
+            font-weight: Theme.body-weight;
+            horizontal-alignment: left;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        input := TextInput {
+            x: 0px;
+            width: parent.width;
+            height: parent.height;
+            text <=> root.text;
+            color: Theme.text-primary;
+            font-size: Theme.body;
+            font-weight: Theme.body-weight;
+            single-line: true;
+            vertical-alignment: center;
+            changed has-focus => {
+                if (self.has-focus) {
+                    root.activated();
+                }
+            }
+            edited => { root.edited(self.text); }
+            accepted => { root.key-nav(2); }
+            key-pressed(ev) => {
+                if (ev.text == Key.UpArrow) { root.key-nav(-1); return accept; }
+                if (ev.text == Key.DownArrow) { root.key-nav(1); return accept; }
+                if (ev.text == Key.Escape) { root.key-nav(3); return accept; }
+                reject
+            }
+        }
+
+        // If the input kept focus while the popup was dismissed, clicking the text still reopens it.
+        if !root.popup-open && input.has-focus && root.text != "": TouchArea {
+            mouse-cursor: MouseCursor.text;
+            clicked => { root.activated(); }
+        }
+    }
+
+    // Fixed clear button slot (appears to the left of the search icon without shifting it).
+    if root.text != "": Rectangle {
+        x: parent.width - 60px;
+        y: (parent.height - self.height) / 2;
+        width: 26px;
+        height: 24px;
+        border-radius: Theme.radius-control;
+        background: clr-ta.pressed ? Theme.bg-nav-pressed
+            : clr-ta.has-hover ? Theme.bg-nav-hover : transparent;
+        animate background { duration: Theme.anim-fast; }
+
+        FluentIcon {
+            glyph: Glyphs.cancel;
+            icon-size: 10px;
+            icon-color: Theme.text-secondary;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+        clr-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.text = "";
+                root.cleared();
+            }
+        }
+    }
+
+    // Fixed right-pinned search button slot.
+    Rectangle {
+        x: parent.width - 32px;
+        y: (parent.height - self.height) / 2;
+        width: 26px;
+        height: 24px;
+        border-radius: Theme.radius-control;
+        background: submit-ta.pressed ? Theme.bg-nav-pressed
+            : submit-ta.has-hover ? Theme.bg-nav-hover : transparent;
+        animate background { duration: Theme.anim-fast; }
+
+        FluentIcon {
+            glyph: Glyphs.search;
+            icon-size: 12px;
+            icon-color: Theme.dark ? #d8d8d8 : Theme.text-primary;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+        submit-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                if (root.text != "") {
+                    root.submitted();
+                } else {
+                    input.focus();
+                }
+            }
+        }
+    }
+
+    // Bottom WinUI 3 input focus accent bar.
+    Rectangle {
+        x: root.popup-open ? 0px : 1px;
+        y: parent.height - self.height;
+        width: root.popup-open ? parent.width : parent.width - 2px;
+        height: input.has-focus || root.popup-open ? 2px : 1px;
+        background: input.has-focus || root.popup-open ? Theme.accent : Theme.border-input-bottom;
     }
 }
 

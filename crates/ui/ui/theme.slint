@@ -35,12 +35,12 @@ export global Theme {
     out property <length> radius-card: 6px;
     out property <length> radius-overlay: 8px;
 
-    // Use Regular on light surfaces. Keep the lighter CJK strokes on dark backgrounds.
+    // WinUI 3 / PowerToys typography ramp: Regular (400) for body, SemiBold (600) for headings & titles.
     out property <string> font: "Segoe UI Variable Text";
     out property <string> icon-font: "Segoe Fluent Icons";
-    out property <int> body-weight: dark && !I18n.en ? 300 : 400;
-    out property <int> heading-weight: I18n.en ? 600 : 400;
-    out property <int> title-weight: I18n.en ? 600 : 400;
+    out property <int> body-weight: 400;
+    out property <int> heading-weight: 600;
+    out property <int> title-weight: 600;
 
     out property <length> caption: 12px;
     out property <length> body: 14px;
@@ -68,8 +68,8 @@ export global Theme {
 
     // WinUI 3 text fill hierarchy.
     out property <color> text-primary: dark ? #ffffff : #1a1a1a;
-    out property <color> text-secondary: dark ? #cfcfcf : #5d5d5d;
-    out property <color> text-tertiary: dark ? #8a8a8a : #888888;
+    out property <color> text-secondary: dark ? #d2d2d2 : #5d5d5d;
+    out property <color> text-tertiary: dark ? #9a9a9a : #888888;
     out property <color> text-on-accent: dark ? #000000 : #ffffff;
 
     // Dynamic Windows 11 system accent tokens.

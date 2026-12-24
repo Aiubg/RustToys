@@ -1,9 +1,9 @@
 ; RustToys Inno Setup 6 Installer Script
 ; Compile via:
-;   ISCC.exe /DMyAppVersion=0.4.0 /DMyOutputBaseFilename=RustToys-v0.4.0-x64-setup installer\rusttoys.iss
+;   ISCC.exe /DMyAppVersion=0.4.1 /DMyOutputBaseFilename=RustToys-v0.4.1-x64-setup installer\rusttoys.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.4.0"
+  #define MyAppVersion "0.4.1"
 #endif
 
 #ifndef MyOutputBaseFilename

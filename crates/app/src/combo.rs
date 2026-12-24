@@ -1,5 +1,5 @@
-use crate::{apply_win11_chrome, slint_hwnd};
-use rusttoys_ui::MainWindow;
+use crate::{apply_win11_chrome, show_themed_window, slint_hwnd};
+use rusttoys_ui::{MainWindow, Theme};
 use rusttoys_winapi::window::{place_owned_popup, popup_monitor};
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::platform::windows::WindowExtWindows;
@@ -50,7 +50,8 @@ pub(super) fn show_popup(
     let desired = PhysicalPosition::new(anchor.x - px(dx), anchor.y - px(dy));
     let window = popup.window();
     window.set_position(fit(work, desired, px(width), px(height), margin));
-    if let Err(error) = popup.show() {
+    let dark = main.global::<Theme>().get_dark();
+    if let Err(error) = show_themed_window(popup, dark) {
         rusttoys_winapi::show_error(error);
         return false;
     }

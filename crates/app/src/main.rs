@@ -4,6 +4,7 @@ mod border_picker;
 mod combo;
 mod hotkey_dialog;
 mod ruler;
+mod search;
 mod shortcut_guide;
 mod text_extractor;
 mod tray;
@@ -22,7 +23,7 @@ use rusttoys_core::{
 };
 use rusttoys_ui::{
     ColorEditorWindow, ColorFormatRow, ConflictGroupItem, ConflictModuleEntry, ConflictsWindow,
-    HistorySwatch, I18n, MainWindow, SearchHit, ShadeItem, Theme, TrayFlyoutWindow,
+    HistorySwatch, I18n, MainWindow, ShadeItem, Theme, TrayFlyoutWindow,
 };
 use rusttoys_winapi::autostart::{is_autostart_enabled, set_autostart};
 use rusttoys_winapi::awake::AwakeController;
@@ -63,8 +64,19 @@ const COLOR_EDITOR_W: i32 = 416;
 const COLOR_EDITOR_H: i32 = 368;
 const WIN_SHORTCUTS_DOCS_URL: &str = "https://support.microsoft.com/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec";
 
+#[derive(Clone, Copy)]
+struct GuideWindowInit {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    dark: bool,
+}
+
 thread_local! {
     static CREATING_OVERLAY: Cell<Option<rusttoys_winapi::screen::Display>> = const { Cell::new(None) };
+    static CREATING_GUIDE: Cell<Option<GuideWindowInit>> = const { Cell::new(None) };
+    static CREATING_DARK: Cell<Option<bool>> = const { Cell::new(None) };
     static FLYOUT_LAST_CLOSED: Cell<Option<Instant>> = const { Cell::new(None) };
     static UI_MAIN_SLOT: Rc<RefCell<Option<MainWindow>>> = Rc::default();
     static UI_EDITOR_SLOT: Rc<RefCell<Option<ColorEditorWindow>>> = Rc::default();
@@ -149,6 +161,45 @@ fn new_overlay<T: ComponentHandle>(
     });
     CREATING_OVERLAY.set(None);
     view
+}
+
+pub(crate) fn show_guide_window(
+    view: &impl ComponentHandle,
+    pos: slint::PhysicalPosition,
+    size: slint::PhysicalSize,
+    scale: f32,
+    dark: bool,
+) -> Result<(), slint::PlatformError> {
+    let window = view.window();
+    window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
+        scale_factor: scale,
+    });
+    window.set_position(pos);
+    window.set_size(size);
+    CREATING_GUIDE.set(Some(GuideWindowInit {
+        x: pos.x,
+        y: pos.y,
+        width: size.width,
+        height: size.height,
+        dark,
+    }));
+    let result = view.show();
+    CREATING_GUIDE.set(None);
+    if result.is_ok() {
+        window.set_position(pos);
+        window.set_size(size);
+    }
+    result
+}
+
+pub(crate) fn show_themed_window(
+    view: &impl ComponentHandle,
+    dark: bool,
+) -> Result<(), slint::PlatformError> {
+    CREATING_DARK.set(Some(dark));
+    let result = view.show();
+    CREATING_DARK.set(None);
+    result
 }
 
 fn hide_window(window: &impl ComponentHandle) {
@@ -458,241 +509,10 @@ pub(crate) fn rgb_to_slint(c: RgbColor) -> Color {
     Color::from_rgb_u8(c.r, c.g, c.b)
 }
 
-fn search_settings(query: &str, is_en: bool) -> ModelRc<SearchHit> {
-    let q = query.trim().to_ascii_lowercase();
-    if q.is_empty() {
-        return ModelRc::new(VecModel::<SearchHit>::default());
-    }
-
-    const INDEX: &[(&str, &str, &str, &str, &str, i32)] = &[
-        (
-            "开机自启动",
-            "Run at startup",
-            "常规",
-            "General",
-            "开机 自启 startup run boot autostart",
-            1,
-        ),
-        (
-            "语言",
-            "Language",
-            "常规",
-            "General",
-            "语言 中文 英文 language i18n locale english chinese",
-            1,
-        ),
-        (
-            "主题",
-            "Theme",
-            "常规",
-            "General",
-            "主题 颜色 外观 深色 浅色 theme dark light appearance",
-            1,
-        ),
-        (
-            "启动时最小化到系统托盘",
-            "Start minimized to system tray",
-            "常规",
-            "General",
-            "托盘 最小化 tray minimized background",
-            1,
-        ),
-        (
-            "窗口置顶器",
-            "Window Pinner",
-            "窗口置顶器",
-            "Window Pinner",
-            "always on top 置顶 固定 窗口置顶器 window pinner pin",
-            2,
-        ),
-        (
-            "激活快捷键",
-            "Activation shortcut",
-            "窗口置顶器",
-            "Window Pinner",
-            "快捷键 hotkey shortcut 置顶 win ctrl t",
-            2,
-        ),
-        (
-            "让已置顶的窗口周围显示边框",
-            "Show a border around the pinned window",
-            "窗口置顶器",
-            "Window Pinner",
-            "边框 颜色模式 不透明度 粗细 圆角 border opacity thickness rounded",
-            2,
-        ),
-        (
-            "固定窗口时播放声音",
-            "Play a sound when pinning a window",
-            "窗口置顶器",
-            "Window Pinner",
-            "声音 音效 提示音 sound audio beep",
-            2,
-        ),
-        (
-            "排除的应用",
-            "Excluded apps",
-            "窗口置顶器",
-            "Window Pinner",
-            "排除 忽略 进程 excluded apps outlook explorer",
-            2,
-        ),
-        (
-            "启用颜色选取器",
-            "Enable Color Picker",
-            "颜色选取器",
-            "Color Picker",
-            "color picker 颜色 选取器 取色 吸管 eyedropper",
-            3,
-        ),
-        (
-            "激活快捷键",
-            "Activation shortcut",
-            "颜色选取器",
-            "Color Picker",
-            "快捷键 hotkey shortcut 取色 win shift c",
-            3,
-        ),
-        (
-            "激活行为",
-            "Activation behavior",
-            "颜色选取器",
-            "Color Picker",
-            "激活 行为 编辑器 activation behavior editor",
-            3,
-        ),
-        (
-            "默认颜色格式",
-            "Default color format",
-            "颜色选取器",
-            "Color Picker",
-            "默认 格式 hex rgb hsl hsv cmyk format",
-            3,
-        ),
-        (
-            "屏幕标尺",
-            "Screen Ruler",
-            "屏幕标尺",
-            "Screen Ruler",
-            "测量 距离 边界 间距 水平 垂直 像素 边缘检测 标尺 快捷键 ruler measure pixels spacing bounds shortcut",
-            4,
-        ),
-        (
-            "快捷键指南",
-            "Shortcut Guide",
-            "快捷键指南",
-            "Shortcut Guide",
-            "启用 快捷方式 搜索 固定 enable shortcuts search pin",
-            5,
-        ),
-        (
-            "激活快捷键",
-            "Activation shortcut",
-            "快捷键指南",
-            "Shortcut Guide",
-            "快捷方式 hotkey win shift /",
-            5,
-        ),
-        (
-            "按住 Windows 徽标键",
-            "Press and hold Windows key",
-            "快捷键指南",
-            "Shortcut Guide",
-            "长按 按住时长 任务栏 指示器 hold win duration taskbar indicators",
-            5,
-        ),
-        (
-            "窗口位置",
-            "Window position",
-            "快捷键指南",
-            "Shortcut Guide",
-            "左侧 右侧 left right",
-            5,
-        ),
-        (
-            "排除的应用",
-            "Excluded apps",
-            "快捷键指南",
-            "Shortcut Guide",
-            "排除 忽略 进程 exclude ignore process",
-            5,
-        ),
-        (
-            "唤醒",
-            "Awake",
-            "唤醒",
-            "Awake",
-            "保持唤醒 防止睡眠 屏幕常亮 定时 keep awake sleep screen on timed indefinite",
-            6,
-        ),
-        (
-            "文本提取器",
-            "Text Extractor",
-            "文本提取器",
-            "Text Extractor",
-            "屏幕 文字 识别 截图 框选 复制 语言 表格 快捷键 ocr text extractor screen copy language table shortcut",
-            7,
-        ),
-        (
-            "鼠标实用工具",
-            "Mouse Utilities",
-            "鼠标实用工具",
-            "Mouse Utilities",
-            "鼠标 指针 光标 mouse pointer cursor",
-            8,
-        ),
-        (
-            "查找我的鼠标",
-            "Find My Mouse",
-            "鼠标实用工具",
-            "Mouse Utilities",
-            "定位 聚光灯 摇动 排除 ctrl shake spotlight excluded apps",
-            8,
-        ),
-        (
-            "鼠标荧光笔",
-            "Mouse Highlighter",
-            "鼠标实用工具",
-            "Mouse Utilities",
-            "点击 高亮 颜色 淡出 快捷键 click highlight color fade shortcut hotkey",
-            8,
-        ),
-        (
-            "鼠标指针十字准星",
-            "Mouse Pointer Crosshairs",
-            "鼠标实用工具",
-            "Mouse Utilities",
-            "十字线 光标 颜色 边框 快捷键 crosshair cursor color border shortcut hotkey",
-            8,
-        ),
-        (
-            "主页",
-            "Home",
-            "RustToys",
-            "RustToys",
-            "主页 home 快速访问 实用程序 冲突 quick access utilities conflicts rusttoys",
-            0,
-        ),
-    ];
-
-    let hits: Vec<SearchHit> = INDEX
-        .iter()
-        .filter(|(zh_t, en_t, zh_s, en_s, kw, _)| {
-            zh_t.to_ascii_lowercase().contains(&q)
-                || en_t.to_ascii_lowercase().contains(&q)
-                || zh_s.to_ascii_lowercase().contains(&q)
-                || en_s.to_ascii_lowercase().contains(&q)
-                || kw.contains(&q)
-        })
-        .take(6)
-        .map(|(zh_t, en_t, zh_s, en_s, _, page)| SearchHit {
-            title: SharedString::from(if is_en { *en_t } else { *zh_t }),
-            subtitle: SharedString::from(if is_en { *en_s } else { *zh_s }),
-            target_page: *page,
-        })
-        .collect();
-
-    ModelRc::new(VecModel::from(hits))
+fn apply_search_results(win: &MainWindow, query: &str, is_en: bool) {
+    let outcome = search::search_settings(query, is_en);
+    win.set_search_results(outcome.dropdown);
+    win.set_search_all_results(outcome.all);
 }
 
 fn build_cp_settings_format_model(enabled_formats: &[ColorFormat]) -> ModelRc<ColorFormatRow> {
@@ -740,6 +560,10 @@ fn populate_main_window(win: &MainWindow, state: &Arc<SharedAppState>) {
     sync_window_dark_frame(win.window(), dark);
     let en = state.resolve_english();
     win.global::<I18n>().set_en(en);
+    let q = win.get_search_query();
+    if !q.is_empty() {
+        apply_search_results(win, &q, en);
+    }
 
     win.set_conflict_count(state.count_hotkey_conflicts());
 
@@ -1011,7 +835,7 @@ fn open_or_focus_main_window(
         let weak = win.as_weak();
         win.on_search_changed(move |q| {
             if let Some(w) = weak.upgrade() {
-                w.set_search_results(search_settings(&q, st.resolve_english()));
+                apply_search_results(&w, &q, st.resolve_english());
             }
         });
     }
@@ -1253,7 +1077,7 @@ fn open_or_focus_main_window(
     }
 
     let dark = state.resolve_dark_theme();
-    if let Err(error) = win.show() {
+    if let Err(error) = show_themed_window(&win, dark) {
         return show_error(error);
     }
     apply_win11_chrome(win.window(), true);
@@ -1359,7 +1183,7 @@ fn toggle_or_open_tray_flyout(
         });
     }
 
-    if let Err(error) = win.show() {
+    if let Err(error) = show_themed_window(&win, dark) {
         return show_error(error);
     }
     place_tray_flyout(win.window(), dark);
@@ -1502,7 +1326,7 @@ fn open_or_update_color_editor(
     }
 
     let dark = state.resolve_dark_theme();
-    if let Err(error) = win.show() {
+    if let Err(error) = show_themed_window(&win, dark) {
         return show_error(error);
     }
     if let (Some((cx, cy)), Some(hwnd)) = (cursor_pos, slint_hwnd(win.window())) {
@@ -1673,7 +1497,7 @@ fn open_or_focus_conflicts_window(
     }
 
     let dark = state.resolve_dark_theme();
-    if let Err(error) = win.show() {
+    if let Err(error) = show_themed_window(&win, dark) {
         return show_error(error);
     }
     center_conflicts(&win);
@@ -1762,10 +1586,41 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .with_undecorated_shadow(false)
                     .with_skip_taskbar(true);
             }
-            attrs
+            if let Some(guide) = CREATING_GUIDE.get() {
+                // Transparent per-pixel alpha avoids any initial white flash in dark mode
+                // and lets Slint drive a VSync-paced edge slide without SetWindowPos jitter.
+                return attrs
+                    .with_position(slint::winit_030::winit::dpi::PhysicalPosition::new(
+                        guide.x, guide.y,
+                    ))
+                    .with_inner_size(slint::winit_030::winit::dpi::PhysicalSize::new(
+                        guide.width,
+                        guide.height,
+                    ))
+                    .with_decorations(false)
+                    .with_transparent(true)
+                    .with_corner_preference(CornerPreference::DoNotRound)
+                    .with_undecorated_shadow(false)
+                    .with_skip_taskbar(true)
+                    .with_resizable(false)
+                    .with_theme(Some(if guide.dark {
+                        slint::winit_030::winit::window::Theme::Dark
+                    } else {
+                        slint::winit_030::winit::window::Theme::Light
+                    }));
+            }
+            let mut attrs = attrs
                 .with_transparent(false)
                 .with_corner_preference(CornerPreference::Round)
-                .with_undecorated_shadow(true)
+                .with_undecorated_shadow(true);
+            if let Some(dark) = CREATING_DARK.get() {
+                attrs = attrs.with_theme(Some(if dark {
+                    slint::winit_030::winit::window::Theme::Dark
+                } else {
+                    slint::winit_030::winit::window::Theme::Light
+                }));
+            }
+            attrs
         })
         .select()?;
 

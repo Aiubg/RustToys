@@ -1,11 +1,12 @@
 use crate::bitmap::Bitmap;
 use rusttoys_core::{MouseUtilitiesSettings, RgbColor};
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT, SIZE};
-use windows::Win32::Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION};
+use windows::Win32::Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, HDC};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
-    SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    SetWindowPos, ShowWindow, ULW_ALPHA, UPDATELAYEREDWINDOWINFO, UpdateLayeredWindow,
+    UpdateLayeredWindowIndirect, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::w;
 
@@ -17,6 +18,7 @@ struct Surface {
     size: SIZE,
     bitmap: Bitmap,
     shown: bool,
+    last_alpha: Option<u8>,
     highlight: Option<(RgbColor, f32, u8)>,
     mask: Option<(u32, RECT)>,
     ring: Option<(RgbColor, f32, u8, u8)>,
@@ -58,6 +60,7 @@ impl Surface {
             size,
             bitmap,
             shown: false,
+            last_alpha: None,
             highlight: None,
             mask: None,
             ring: None,
@@ -82,27 +85,55 @@ impl Surface {
     }
 
     fn present(&mut self, origin: POINT, alpha: u8) {
+        self.present_dirty(origin, alpha, None);
+    }
+
+    fn present_dirty(&mut self, origin: POINT, alpha: u8, dirty: Option<RECT>) {
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             BlendFlags: 0,
             SourceConstantAlpha: alpha,
             AlphaFormat: AC_SRC_ALPHA as u8,
         };
+        let src_pt = POINT::default();
         unsafe {
-            if let Err(error) = UpdateLayeredWindow(
-                self.hwnd,
-                None,
-                Some(&origin),
-                Some(&self.size),
-                Some(self.bitmap.dc),
-                Some(&POINT::default()),
-                COLORREF(0),
-                Some(&blend),
-                ULW_ALPHA,
-            ) {
+            let result = if self.shown
+                && self.last_alpha == Some(alpha)
+                && let Some(rect) = dirty
+                && rect.right > rect.left
+                && rect.bottom > rect.top
+            {
+                let info = UPDATELAYEREDWINDOWINFO {
+                    cbSize: std::mem::size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
+                    hdcDst: HDC::default(),
+                    pptDst: &origin,
+                    psize: &self.size,
+                    hdcSrc: self.bitmap.dc,
+                    pptSrc: &src_pt,
+                    crKey: COLORREF(0),
+                    pblend: &blend,
+                    dwFlags: ULW_ALPHA,
+                    prcDirty: &rect,
+                };
+                UpdateLayeredWindowIndirect(self.hwnd, &info).ok()
+            } else {
+                UpdateLayeredWindow(
+                    self.hwnd,
+                    None,
+                    Some(&origin),
+                    Some(&self.size),
+                    Some(self.bitmap.dc),
+                    Some(&src_pt),
+                    COLORREF(0),
+                    Some(&blend),
+                    ULW_ALPHA,
+                )
+            };
+            if let Err(error) = result {
                 crate::trace_error("mouse overlay", error);
                 return;
             }
+            self.last_alpha = Some(alpha);
             if !self.shown {
                 let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
                 self.shown = true;
@@ -182,9 +213,10 @@ impl Layer {
         let strength = opacity(mask.opacity);
         let fill = pixel(bg, strength);
         // Restore only the previous aperture while the pointer is moving.
-        if let Some((old, rect)) = surface.mask
-            && old == fill
-        {
+        let prev_rect = surface
+            .mask
+            .and_then(|(old, rect)| (old == fill).then_some(rect));
+        if let Some(rect) = prev_rect {
             for y in rect.top..rect.bottom {
                 let offset = y as usize * width as usize;
                 buf[offset + rect.left as usize..offset + rect.right as usize].fill(fill);
@@ -193,8 +225,13 @@ impl Layer {
             buf.fill(fill);
         }
 
-        // Limit radial math to the area touched by the feathered circle.
+        // Limit radial math to the area touched by the feathered circle,
+        // skipping `sqrt` for interior/exterior pixels via squared distance.
         let radius = mask.radius.clamp(1.0, 8192.0);
+        let feather = if radius >= 300.0 { 2.0 } else { 1.0 };
+        let inner = (radius - feather).max(0.0);
+        let inner_sq = inner * inner;
+        let outer_sq = radius * radius;
         let reach = radius.ceil() as i32;
         let cx = pt.x - bounds.left;
         let cy = pt.y - bounds.top;
@@ -202,25 +239,25 @@ impl Layer {
         let right = (cx + reach + 1).clamp(0, width);
         let top = (cy - reach).clamp(0, height);
         let bottom = (cy + reach + 1).clamp(0, height);
-        surface.mask = Some((
-            fill,
-            RECT {
-                left,
-                top,
-                right,
-                bottom,
-            },
-        ));
+        let next_rect = RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        surface.mask = Some((fill, next_rect));
         for y in top..bottom {
             let offset = y as usize * width as usize;
             let row = &mut buf[offset + left as usize..offset + right as usize];
             let dy = (y - cy) as f32;
+            let dy_sq = dy * dy;
             for (i, value) in row.iter_mut().enumerate() {
                 let dx = (left + i as i32 - cx) as f32;
-                let t = spotlight_mask((dx * dx + dy * dy).sqrt(), radius);
-                if t == 0.0 {
+                let dist_sq = dx * dx + dy_sq;
+                if dist_sq <= inner_sq {
                     *value = 0;
-                } else if t < 1.0 {
+                } else if dist_sq < outer_sq {
+                    let t = spotlight_mask(dist_sq.sqrt(), radius);
                     let weight = 0.8 * t * (1.0 - t);
                     let mix = |a: u8, b: u8| {
                         (f32::from(a) * (1.0 - weight) + f32::from(b) * weight).round() as u8
@@ -231,11 +268,17 @@ impl Layer {
                 }
             }
         }
+        let dirty = prev_rect.map(|old| RECT {
+            left: old.left.min(next_rect.left),
+            top: old.top.min(next_rect.top),
+            right: old.right.max(next_rect.right),
+            bottom: old.bottom.max(next_rect.bottom),
+        });
         let origin = POINT {
             x: bounds.left,
             y: bounds.top,
         };
-        surface.present(origin, alpha(smooth(fade)));
+        surface.present_dirty(origin, alpha(smooth(fade)), dirty);
     }
 
     pub(super) fn highlight(

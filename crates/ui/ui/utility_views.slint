@@ -2,7 +2,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { I18n } from "i18n.slint";
 import { Utility, UtilityEntry } from "types.slint";
-import { Glyphs, FluentIcon } from "icons.slint";
+import { Glyphs, FluentIcon, ModuleIcon } from "icons.slint";
 import { FluentToggle, SortButton } from "components.slint";
 
 // Only the icon, label and switch are common. Hit testing and scrolling belong to each view.
@@ -19,21 +19,19 @@ component ProgramSwitch inherits Rectangle {
         : tool == Utility.text-extractor ? I18n.mod-ocr
         : tool == Utility.shortcut-guide ? I18n.mod-sg : I18n.mod-aot;
 
-    Image {
+    ModuleIcon {
         x: 0px;
-        width: 20px;
-        height: 20px;
         y: (parent.height - self.height) / 2;
-        image-fit: contain;
-        source: root.tool == Utility.awake ? @image-url("../assets/icons/awake.png")
-            : root.tool == Utility.color-picker ? @image-url("../assets/icons/color_picker.png")
-            : root.tool == Utility.find-my-mouse ? @image-url("../assets/icons/find_my_mouse.png")
-            : root.tool == Utility.highlighter ? @image-url("../assets/icons/mouse_highlighter.png")
-            : root.tool == Utility.crosshairs ? @image-url("../assets/icons/mouse_crosshairs.png")
-            : root.tool == Utility.ruler ? @image-url("../assets/icons/screen_ruler.png")
-            : root.tool == Utility.text-extractor ? @image-url("../assets/icons/text_extractor.png")
-            : root.tool == Utility.shortcut-guide ? @image-url("../assets/icons/shortcut_guide.png")
-            : @image-url("../assets/icons/always_on_top.png");
+        icon-size: 20px;
+        kind: root.tool == Utility.window-pinner ? 1
+            : root.tool == Utility.color-picker ? 2
+            : root.tool == Utility.ruler ? 3
+            : root.tool == Utility.shortcut-guide ? 4
+            : root.tool == Utility.awake ? 5
+            : root.tool == Utility.text-extractor ? 6
+            : root.tool == Utility.find-my-mouse ? 8
+            : root.tool == Utility.highlighter ? 9
+            : 10;
     }
     Text {
         x: 40px;

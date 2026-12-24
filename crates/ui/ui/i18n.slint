@@ -14,6 +14,16 @@ export global I18n {
     out property <string> btn-clear: en ? "Clear" : "清除";
     out property <string> search-placeholder: en ? "Search settings" : "搜索设置";
     out property <string> search-no-match: en ? "No matching settings found" : "未找到匹配的设置";
+    out property <string> search-show-all: en ? "Show all results" : "显示全部结果";
+    public pure function format-search-title(query: string) -> string {
+        return en ? ("Search results for \"" + query + "\"") : ("“" + query + "”的搜索结果");
+    }
+    public pure function format-search-count(count: int) -> string {
+        if (en) {
+            return count == 1 ? "1 result" : (count + " results");
+        }
+        return "共 " + count + " 项结果";
+    }
     out property <string> opt-win-default: en ? "Windows default" : "Windows 默认";
     out property <string> nav-toggle-label: en ? "Toggle navigation" : "展开或收起导航";
     out property <[string]> sort-options: en ? ["Alphabetical", "By status"] : ["字母顺序", "按状态"];

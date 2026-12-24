@@ -113,12 +113,20 @@ component MouseSection inherits VerticalLayout {
 
     spacing: 4px;
     VerticalLayout {
-        padding-bottom: 4px;
-        SectionTitle { text: root.title; }
+        padding-top: 20px;
+        padding-bottom: 6px;
+        spacing: 4px;
+        Text {
+            text: root.title;
+            color: Theme.text-primary;
+            font-size: Theme.subtitle;
+            font-weight: Theme.heading-weight;
+        }
         Text {
             text: root.description;
             color: Theme.text-secondary;
-            font-size: Theme.caption;
+            font-size: Theme.body;
+            font-weight: Theme.body-weight;
             wrap: word-wrap;
         }
     }
@@ -293,6 +301,10 @@ export component MouseUtilitiesSettings inherits VerticalLayout {
     in-out property <int> ch-thickness;
     in-out property <int> ch-center-radius;
 
+    in-out property <bool> fmm-appearance-expanded: false;
+    in-out property <bool> hl-mode-expanded: false;
+    in-out property <bool> ch-appearance-expanded: false;
+
     in property <bool> narrow: false;
     callback save();
     callback edit-hotkey(int);
@@ -322,7 +334,7 @@ export component MouseUtilitiesSettings inherits VerticalLayout {
             }
         }
         SettingsExpander {
-            expanded: false;
+            expanded <=> root.fmm-appearance-expanded;
             glyph: Glyphs.border-frame;
             title: I18n.gen-sec-appearance;
             MouseSliderRow {
@@ -388,7 +400,7 @@ export component MouseUtilitiesSettings inherits VerticalLayout {
             clicked => { root.edit-hotkey(4); }
         }
         SettingsExpander {
-            expanded: false;
+            expanded <=> root.hl-mode-expanded;
             glyph: Glyphs.color;
             title: I18n.hl-mode-title;
             description: root.narrow ? "" : I18n.hl-mode-desc;
@@ -510,7 +522,7 @@ export component MouseUtilitiesSettings inherits VerticalLayout {
             clicked => { root.edit-hotkey(5); }
         }
         SettingsExpander {
-            expanded: false;
+            expanded <=> root.ch-appearance-expanded;
             glyph: Glyphs.border-frame;
             title: I18n.mouse-appearance;
             MouseColorRow {
