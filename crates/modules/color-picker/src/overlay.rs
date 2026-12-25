@@ -308,14 +308,16 @@ unsafe fn render_frame(hwnd: HWND, preview_format: ColorFormat, dark: bool) -> R
     let vw = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) };
     let vh = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) };
 
-    let offset = (16.0 * scale).round() as i32;
-    let mut dst_x = cx + offset;
-    let mut dst_y = cy + offset;
-    if dst_x + total_w > vx + vw - 6 {
-        dst_x = cx - total_w - (10.0 * scale).round() as i32;
+    // Position the visible pill edge snugly beside the cursor (compensating for transparent shadow padding).
+    let gap_x = (10.0 * scale).round() as i32;
+    let gap_y = (12.0 * scale).round() as i32;
+    let mut dst_x = cx + gap_x - shadow_pad;
+    let mut dst_y = cy + gap_y - shadow_pad;
+    if dst_x + shadow_pad + card_w > vx + vw - 6 {
+        dst_x = cx - card_w - gap_x - shadow_pad;
     }
-    if dst_y + total_h > vy + vh - 6 {
-        dst_y = cy - total_h - (10.0 * scale).round() as i32;
+    if dst_y + shadow_pad + card_h > vy + vh - 6 {
+        dst_y = cy - card_h - gap_y - shadow_pad;
     }
 
     unsafe {

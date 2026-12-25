@@ -1471,7 +1471,7 @@ export component FluentSearchBox inherits Rectangle {
         height: parent.height;
         clip: true;
 
-        if root.text == "": Text {
+        if root.text == "" && input.preedit-text == "": Text {
             x: 0px;
             width: parent.width;
             height: parent.height;
@@ -1490,6 +1490,9 @@ export component FluentSearchBox inherits Rectangle {
             height: parent.height;
             text <=> root.text;
             color: Theme.text-primary;
+            // Keep IME preedit text clean with its native underline instead of a heavy selection block.
+            selection-background-color: self.preedit-text != "" ? transparent : Theme.accent;
+            selection-foreground-color: self.preedit-text != "" ? Theme.text-primary : Theme.text-on-accent;
             font-size: Theme.body;
             font-weight: Theme.body-weight;
             single-line: true;

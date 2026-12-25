@@ -1,6 +1,7 @@
 use crate::hotkey_dialog::hotkey_parts;
 use crate::{
-    SharedAppState, apply_theme, module_hotkeys, module_name, show_guide_window, slint_hwnd,
+    SharedAppState, apply_theme, apply_win11_chrome, module_hotkeys, module_name,
+    show_guide_window, slint_hwnd, sync_window_dark_frame,
 };
 use rusttoys_core::{AppEvent, ModuleId, ShortcutGuidePosition};
 use rusttoys_ui::{I18n, ShortcutGuideItem, ShortcutGuideWindow, Theme};
@@ -8,23 +9,29 @@ use rusttoys_winapi::screen::get_cursor_pos;
 use rusttoys_winapi::shortcut_guide::is_foreground_app_excluded;
 use rusttoys_winapi::show_error;
 use rusttoys_winapi::theme::animations_enabled;
-use rusttoys_winapi::window::{bring_window_to_front, disable_window_transitions, popup_monitor};
+use rusttoys_winapi::window::{
+    bring_window_to_front, disable_window_transitions, move_window, popup_monitor,
+    set_window_alpha, wait_for_vsync,
+};
 use slint::winit_030::winit::event::{ElementState, WindowEvent};
 use slint::winit_030::winit::keyboard::{KeyCode, PhysicalKey};
 use slint::winit_030::winit::platform::windows::WindowExtWindows;
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{
-    ComponentHandle, ModelRc, PhysicalPosition, PhysicalSize, SharedString, Timer, TimerMode,
-    VecModel,
+    ComponentHandle, ModelRc, PhysicalPosition, PhysicalSize, SharedString, Timer, VecModel,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{POINT, RECT};
+
+static ANIM_GEN: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     static GUIDE: RefCell<Option<ShortcutGuideWindow>> = const { RefCell::new(None) };
-    static PENDING_TIMER: RefCell<Option<Timer>> = const { RefCell::new(None) };
+    static CLOSING: Cell<bool> = const { Cell::new(false) };
+    static LAST_POSITION: Cell<ShortcutGuidePosition> = const { Cell::new(ShortcutGuidePosition::Right) };
 }
 
 type Labels = (&'static str, &'static str);
@@ -261,8 +268,7 @@ fn install(w: &ShortcutGuideWindow, state: &Arc<SharedAppState>) {
     let st = Arc::clone(state);
     w.on_open_settings(move || {
         if let Some(w) = weak.upgrade() {
-            cancel_pending_timer();
-            w.set_panel_open(false);
+            cancel_anim();
             crate::hide_window(&w);
             let _ = st.event_tx.send(AppEvent::ShowMainWindowPage(5));
         }
@@ -297,62 +303,39 @@ fn install(w: &ShortcutGuideWindow, state: &Arc<SharedAppState>) {
     });
 }
 
-fn cancel_pending_timer() {
-    PENDING_TIMER.with(|slot| {
-        if let Some(timer) = slot.borrow_mut().take() {
-            timer.stop();
-        }
-    });
-}
-
-fn set_pending_timer(delay: Duration, f: impl FnMut() + 'static) {
-    cancel_pending_timer();
-    let timer = Timer::default();
-    timer.start(TimerMode::SingleShot, delay, f);
-    PENDING_TIMER.with(|slot| *slot.borrow_mut() = Some(timer));
+fn cancel_anim() -> u64 {
+    CLOSING.set(false);
+    ANIM_GEN.fetch_add(1, Ordering::SeqCst) + 1
 }
 
 fn dock_geometry(
     work: RECT,
     scale: f32,
     position: ShortcutGuidePosition,
-) -> (PhysicalPosition, PhysicalSize, f32) {
-    const CHROME_PAD_LOGICAL: f32 = 24.0; // 8px edge margin + 16px inner shadow margin
-    let work_w = (work.right - work.left).max(384);
-    let work_h = (work.bottom - work.top).max(400);
-    let panel_logical_w = 540.0_f32.min((work_w as f32 / scale - CHROME_PAD_LOGICAL).max(360.0));
-    let win_w = (((panel_logical_w + CHROME_PAD_LOGICAL) * scale).round() as u32)
-        .min(work_w as u32)
-        .max(384);
-    let win_h = work_h as u32;
+) -> (PhysicalPosition, PhysicalSize) {
+    const MARGIN_LOGICAL: f32 = 8.0;
+    let margin = (MARGIN_LOGICAL * scale).round() as i32;
+    let height = (work.bottom - work.top - margin * 2).max(400) as u32;
+    let width =
+        ((540.0 * scale).round() as u32).min((work.right - work.left - margin * 2).max(360) as u32);
     let x = match position {
-        ShortcutGuidePosition::Left => work.left,
-        ShortcutGuidePosition::Right => work.right - win_w as i32,
+        ShortcutGuidePosition::Left => work.left + margin,
+        ShortcutGuidePosition::Right => work.right - margin - width as i32,
     };
     (
-        PhysicalPosition::new(x, work.top),
-        PhysicalSize::new(win_w, win_h),
-        panel_logical_w,
+        PhysicalPosition::new(x, work.top + margin),
+        PhysicalSize::new(width, height),
     )
 }
 
-fn apply_dock(
-    w: &ShortcutGuideWindow,
-    work: RECT,
-    scale: f32,
-    position: ShortcutGuidePosition,
-) -> (PhysicalPosition, PhysicalSize) {
-    let (pos, size, panel_w) = dock_geometry(work, scale, position);
-    w.set_dock_left(position == ShortcutGuidePosition::Left);
-    w.set_panel_width(panel_w);
-    let window = w.window();
+fn apply_dock(window: &slint::Window, work: RECT, scale: f32, position: ShortcutGuidePosition) {
+    let (pos, size) = dock_geometry(work, scale, position);
     if window.position() != pos {
         window.set_position(pos);
     }
     if window.size() != size {
         window.set_size(size);
     }
-    (pos, size)
 }
 
 fn visible_guide() -> Option<ShortcutGuideWindow> {
@@ -364,52 +347,139 @@ fn visible_guide() -> Option<ShortcutGuideWindow> {
     })
 }
 
-fn style_transparent_panel(window: &slint::Window, focus: bool) {
+fn style_window(window: &slint::Window, dark: bool, focus: bool, initial_alpha: Option<u8>) {
     let _ = window.with_winit_window(|ww| {
         ww.set_skip_taskbar(true);
         ww.set_resizable(false);
-        if focus {
-            ww.focus_window();
-        }
     });
+    apply_win11_chrome(window, focus);
+    sync_window_dark_frame(window, dark);
     if let Some(hwnd) = slint_hwnd(window) {
         disable_window_transitions(hwnd);
+        if let Some(alpha) = initial_alpha {
+            set_window_alpha(hwnd, alpha);
+        }
         if focus {
             bring_window_to_front(hwnd);
         }
     }
 }
 
-fn hide_animated(w: &ShortcutGuideWindow) {
-    cancel_pending_timer();
-    if !w.window().is_visible() {
-        return;
-    }
-    if animations_enabled() && w.get_panel_open() {
-        w.set_panel_open(false);
-        let weak = w.as_weak();
-        set_pending_timer(Duration::from_millis(165), move || {
-            if let Some(w) = weak.upgrade()
-                && !w.get_panel_open()
-            {
-                crate::hide_window(&w);
+#[derive(Clone, Copy)]
+struct GlideSpec {
+    start_x: i32,
+    end_x: i32,
+    y: i32,
+    start_alpha: u8,
+    end_alpha: u8,
+    duration: Duration,
+    hide_on_finish: bool,
+}
+
+/// Runs a `DwmFlush`-paced glide + opacity transition on a lightweight background ticker,
+/// applying `SetWindowPos` and `SetLayeredWindowAttributes` on the UI thread with zero
+/// Slint software re-renders and zero `SetTimer` judder.
+fn run_vsync_transition(w: &ShortcutGuideWindow, anim_id: u64, spec: GlideSpec) {
+    let weak = w.as_weak();
+    let _ = std::thread::Builder::new()
+        .name("rusttoys-guide-anim".into())
+        .spawn(move || {
+            let started = Instant::now();
+            loop {
+                if ANIM_GEN.load(Ordering::Acquire) != anim_id {
+                    break;
+                }
+                if !wait_for_vsync() {
+                    std::thread::sleep(Duration::from_millis(8));
+                }
+                if ANIM_GEN.load(Ordering::Acquire) != anim_id {
+                    break;
+                }
+                let t = started
+                    .elapsed()
+                    .div_duration_f32(spec.duration)
+                    .clamp(0.0, 1.0);
+                let pos_ease = if spec.hide_on_finish {
+                    t * t * (3.0 - 2.0 * t)
+                } else {
+                    1.0 - (1.0 - t).powi(4)
+                };
+                let alpha_ease = if spec.hide_on_finish {
+                    t
+                } else {
+                    1.0 - (1.0 - t).powi(3)
+                };
+                let x =
+                    spec.start_x + ((spec.end_x - spec.start_x) as f32 * pos_ease).round() as i32;
+                let alpha = (f32::from(spec.start_alpha)
+                    + (f32::from(spec.end_alpha) - f32::from(spec.start_alpha)) * alpha_ease)
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
+                let done = t >= 1.0;
+
+                let w_step = weak.clone();
+                let posted = slint::invoke_from_event_loop(move || {
+                    if ANIM_GEN.load(Ordering::Acquire) != anim_id {
+                        return;
+                    }
+                    let Some(w) = w_step.upgrade() else { return };
+                    if !w.window().is_visible() {
+                        return;
+                    }
+                    if let Some(hwnd) = slint_hwnd(w.window()) {
+                        move_window(hwnd, x, spec.y);
+                        set_window_alpha(hwnd, alpha);
+                    }
+                    if done && spec.hide_on_finish {
+                        CLOSING.set(false);
+                        crate::hide_window(&w);
+                    }
+                });
+                if done || posted.is_err() {
+                    break;
+                }
             }
         });
+}
+
+fn hide_animated(w: &ShortcutGuideWindow) {
+    if !w.window().is_visible() || CLOSING.get() {
+        return;
+    }
+    let anim_id = cancel_anim();
+    if animations_enabled() {
+        CLOSING.set(true);
+        let cur = w.window().position();
+        let (work, _) = popup_monitor(POINT { x: cur.x, y: cur.y });
+        let width = w.window().size().width as i32;
+        let end_x = match LAST_POSITION.get() {
+            ShortcutGuidePosition::Left => work.left,
+            ShortcutGuidePosition::Right => (work.right - width).max(work.left),
+        };
+        run_vsync_transition(
+            w,
+            anim_id,
+            GlideSpec {
+                start_x: cur.x,
+                end_x,
+                y: cur.y,
+                start_alpha: 255,
+                end_alpha: 0,
+                duration: Duration::from_millis(130),
+                hide_on_finish: true,
+            },
+        );
     } else {
-        w.set_panel_open(false);
         crate::hide_window(w);
     }
 }
 
 pub fn toggle(state: &Arc<SharedAppState>, check_excluded: bool) {
     if let Some(w) = visible_guide() {
-        if w.get_panel_open() {
-            hide_animated(&w);
+        if CLOSING.get() {
+            show(state, check_excluded);
         } else {
-            // Re-triggering mid slide-out smoothly reverses the panel back in.
-            cancel_pending_timer();
-            w.set_panel_open(true);
-            style_transparent_panel(w.window(), true);
+            hide_animated(&w);
         }
     } else {
         show(state, check_excluded);
@@ -422,10 +492,31 @@ pub fn show(state: &Arc<SharedAppState>, check_excluded: bool) {
         return;
     }
     let dark = state.resolve_dark_theme();
+    LAST_POSITION.set(sg.window_position);
     if let Some(w) = visible_guide() {
-        cancel_pending_timer();
-        w.set_panel_open(true);
-        style_transparent_panel(w.window(), true);
+        let anim_id = cancel_anim();
+        let pos = w.window().position();
+        let (work, scale) = popup_monitor(POINT { x: pos.x, y: pos.y });
+        let (target, _) = dock_geometry(work, scale, sg.window_position);
+        style_window(w.window(), dark, true, None);
+        if animations_enabled() && pos.x != target.x {
+            run_vsync_transition(
+                &w,
+                anim_id,
+                GlideSpec {
+                    start_x: pos.x,
+                    end_x: target.x,
+                    y: target.y,
+                    start_alpha: 255,
+                    end_alpha: 255,
+                    duration: Duration::from_millis(150),
+                    hide_on_finish: false,
+                },
+            );
+        } else if let Some(hwnd) = slint_hwnd(w.window()) {
+            move_window(hwnd, target.x, target.y);
+            set_window_alpha(hwnd, 255);
+        }
         return;
     }
 
@@ -442,7 +533,7 @@ pub fn show(state: &Arc<SharedAppState>, check_excluded: bool) {
         Ok(w) => w,
         Err(err) => return show_error(err),
     };
-    cancel_pending_timer();
+    let anim_id = cancel_anim();
     w.set_search_query(SharedString::default());
     refresh(&w, state, dark);
 
@@ -451,29 +542,56 @@ pub fn show(state: &Arc<SharedAppState>, check_excluded: bool) {
         Err(error) => return rusttoys_winapi::show_error(error),
     };
     let (work, scale) = popup_monitor(POINT { x, y });
-    let (pos, size, panel_w) = dock_geometry(work, scale, sg.window_position);
-    w.set_dock_left(sg.window_position == ShortcutGuidePosition::Left);
-    w.set_panel_width(panel_w);
-
+    let (target, size) = dock_geometry(work, scale, sg.window_position);
     let animate = animations_enabled();
-    // Start off-edge when animating so the first transparent frame is completely flicker-free.
-    w.set_panel_open(!animate);
+    // Keep 100% of the window inside the monitor work area from frame 0 so Win32 GDI VisRgn
+    // never clips off-screen pixels (like the top-right close button) during the initial paint.
+    let start_x = if animate {
+        match sg.window_position {
+            ShortcutGuidePosition::Left => work.left,
+            ShortcutGuidePosition::Right => (work.right - size.width as i32).max(work.left),
+        }
+    } else {
+        target.x
+    };
+    let start_pos = PhysicalPosition::new(start_x, target.y);
 
-    if let Err(error) = show_guide_window(&w, pos, size, scale, dark) {
+    if let Err(error) = show_guide_window(&w, start_pos, size, scale, dark) {
         return show_error(error);
     }
-    style_transparent_panel(w.window(), true);
+    // Keep alpha at 0 until Slint presents the first dark/light frame so dark mode never flashes white.
+    style_window(w.window(), dark, true, Some(0));
+    w.window().request_redraw();
 
-    if animate {
-        let weak = w.as_weak();
-        set_pending_timer(Duration::from_millis(16), move || {
-            if let Some(w) = weak.upgrade()
-                && w.window().is_visible()
-            {
-                w.set_panel_open(true);
-            }
-        });
-    }
+    let weak = w.as_weak();
+    Timer::single_shot(Duration::from_millis(24), move || {
+        if ANIM_GEN.load(Ordering::Acquire) != anim_id {
+            return;
+        }
+        let Some(w) = weak.upgrade() else { return };
+        if !w.window().is_visible() {
+            return;
+        }
+        w.window().request_redraw();
+        if animate {
+            run_vsync_transition(
+                &w,
+                anim_id,
+                GlideSpec {
+                    start_x,
+                    end_x: target.x,
+                    y: target.y,
+                    start_alpha: 0,
+                    end_alpha: 255,
+                    duration: Duration::from_millis(180),
+                    hide_on_finish: false,
+                },
+            );
+        } else if let Some(hwnd) = slint_hwnd(w.window()) {
+            move_window(hwnd, target.x, target.y);
+            set_window_alpha(hwnd, 255);
+        }
+    });
 }
 
 pub fn sync_if_open(state: &Arc<SharedAppState>) {
@@ -486,23 +604,24 @@ pub fn sync_if_open(state: &Arc<SharedAppState>) {
             )
         };
         if enabled {
+            cancel_anim();
+            LAST_POSITION.set(position);
             let dark = state.resolve_dark_theme();
             let pos = w.window().position();
             let (work, scale) = popup_monitor(POINT { x: pos.x, y: pos.y });
-            apply_dock(&w, work, scale, position);
+            apply_dock(w.window(), work, scale, position);
             refresh(&w, state, dark);
+            style_window(w.window(), dark, false, Some(255));
         } else {
-            cancel_pending_timer();
-            w.set_panel_open(false);
+            cancel_anim();
             crate::hide_window(&w);
         }
     }
 }
 
 pub fn close() {
-    cancel_pending_timer();
+    cancel_anim();
     if let Some(w) = GUIDE.with(|slot| slot.borrow_mut().take()) {
-        w.set_panel_open(false);
         crate::hide_window(&w);
     }
 }

@@ -1587,8 +1587,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .with_skip_taskbar(true);
             }
             if let Some(guide) = CREATING_GUIDE.get() {
-                // Transparent per-pixel alpha avoids any initial white flash in dark mode
-                // and lets Slint drive a VSync-paced edge slide without SetWindowPos jitter.
+                // Use a native opaque rounded Win11 window (avoiding softbuffer's black
+                // transparent background artifact); smooth fade/glide uses WS_EX_LAYERED alpha.
                 return attrs
                     .with_position(slint::winit_030::winit::dpi::PhysicalPosition::new(
                         guide.x, guide.y,
@@ -1598,9 +1598,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         guide.height,
                     ))
                     .with_decorations(false)
-                    .with_transparent(true)
-                    .with_corner_preference(CornerPreference::DoNotRound)
-                    .with_undecorated_shadow(false)
+                    .with_transparent(false)
+                    .with_corner_preference(CornerPreference::Round)
+                    .with_undecorated_shadow(true)
                     .with_skip_taskbar(true)
                     .with_resizable(false)
                     .with_theme(Some(if guide.dark {

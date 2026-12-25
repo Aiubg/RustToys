@@ -503,3 +503,39 @@ pub fn disable_window_transitions(hwnd: HWND) {
         );
     }
 }
+
+/// Applies whole-window layered opacity (`0..=255`) while keeping native DWM rounded corners and shadows.
+pub fn set_window_alpha(hwnd: HWND, alpha: u8) {
+    use windows::Win32::Foundation::COLORREF;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        LWA_ALPHA, SetLayeredWindowAttributes, WS_EX_LAYERED,
+    };
+    unsafe {
+        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        if (ex_style as u32 & WS_EX_LAYERED.0) == 0 {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style | (WS_EX_LAYERED.0 as isize));
+        }
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
+    }
+}
+
+/// Moves a window without resizing, changing z-order, or activating it.
+pub fn move_window(hwnd: HWND, x: i32, y: i32) {
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
+/// Waits for the next DWM VSync composition pass. Returns `false` if DWM composition is unavailable.
+pub fn wait_for_vsync() -> bool {
+    use windows::Win32::Graphics::Dwm::DwmFlush;
+    unsafe { DwmFlush().is_ok() }
+}

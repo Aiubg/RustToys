@@ -1,3 +1,4 @@
+use super::gpu_spotlight::mark_not_fullscreen;
 use crate::bitmap::Bitmap;
 use rusttoys_core::{MouseUtilitiesSettings, RgbColor};
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT, SIZE};
@@ -136,6 +137,9 @@ impl Surface {
             self.last_alpha = Some(alpha);
             if !self.shown {
                 let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+                if self.mask.is_some() {
+                    mark_not_fullscreen(self.hwnd);
+                }
                 self.shown = true;
             }
         }

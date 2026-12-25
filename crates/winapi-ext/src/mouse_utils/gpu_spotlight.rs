@@ -25,10 +25,15 @@ use windows::Win32::Graphics::Dxgi::{
     DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
     DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIDevice, IDXGIFactory2, IDXGISurface, IDXGISwapChain1,
 };
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    CoUninitialize,
+};
+use windows::Win32::UI::Shell::{ITaskbarList2, TaskbarList};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DestroyWindow, HWND_NOTOPMOST, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{Interface, w};
 
@@ -113,6 +118,23 @@ fn color_f(c: RgbColor, alpha: f32) -> D2D1_COLOR_F {
     }
 }
 
+/// Tells the Windows shell explicitly that this overlay is NOT a fullscreen app,
+/// preventing `explorer.exe` from demoting the taskbar (`Shell_TrayWnd`) behind other windows.
+pub(super) fn mark_not_fullscreen(hwnd: HWND) {
+    unsafe {
+        let initialized = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        if let Ok(taskbar) =
+            CoCreateInstance::<_, ITaskbarList2>(&TaskbarList, None, CLSCTX_INPROC_SERVER)
+        {
+            let _ = taskbar.HrInit();
+            let _ = taskbar.MarkFullscreenWindow(hwnd, false);
+        }
+        if initialized {
+            CoUninitialize();
+        }
+    }
+}
+
 fn create_d3d_device() -> windows::core::Result<ID3D11Device> {
     for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
         let mut device: Option<ID3D11Device> = None;
@@ -166,6 +188,7 @@ impl GpuSpotlight {
                 None,
             )?
         };
+        mark_not_fullscreen(hwnd);
 
         let init = (|| -> windows::core::Result<Self> {
             let d3d_device = create_d3d_device()?;
@@ -268,8 +291,17 @@ impl GpuSpotlight {
     fn hide(&mut self) {
         if self.shown {
             unsafe {
-                let _ = ShowWindow(self.hwnd, SW_HIDE);
+                let _ = SetWindowPos(
+                    self.hwnd,
+                    Some(HWND_NOTOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_HIDEWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+                );
             }
+            mark_not_fullscreen(self.hwnd);
             self.shown = false;
         }
     }
@@ -317,7 +349,16 @@ impl GpuSpotlight {
             self.swap_chain.Present(0, DXGI_PRESENT(0)).ok()?;
             if !self.shown {
                 self.dcomp.Commit()?;
-                let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+                let _ = SetWindowPos(
+                    self.hwnd,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+                );
+                mark_not_fullscreen(self.hwnd);
                 self.shown = true;
             }
         }
