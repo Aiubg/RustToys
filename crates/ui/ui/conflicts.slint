@@ -144,6 +144,7 @@ export component ConflictsWindow inherits Window {
             // Scrollable conflict group cards
             if root.groups.length > 0: ScrollView {
                 vertical-stretch: 1;
+                content-width: self.width;
                 content-height: list-col.preferred-height + 24px;
 
                 list-col := VerticalLayout {

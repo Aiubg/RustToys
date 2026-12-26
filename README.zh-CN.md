@@ -168,7 +168,7 @@ crates/
 
 ### 发布与部署
 
-推送与 `Cargo.toml` 版本号一致的标签（如 `v0.4.2`）即可触发[发布工作流](https://github.com/Aiubg/RustToys/blob/main/.github/workflows/release.yml)，自动完成格式校验、Clippy、单元测试、Windows x64 安装包与便携版构建及 `SHA256SUMS.txt` 发布。
+推送与 `Cargo.toml` 版本号一致的标签（如 `v0.4.3`）即可触发[发布工作流](https://github.com/Aiubg/RustToys/blob/main/.github/workflows/release.yml)，自动完成格式校验、Clippy、单元测试、Windows x64 安装包与便携版构建及 `SHA256SUMS.txt` 发布。
 
 静默安装时如需创建快捷方式，可传入对应安装程序参数：
 

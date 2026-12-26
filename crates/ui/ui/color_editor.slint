@@ -183,34 +183,55 @@ export component ColorEditorWindow inherits Window {
         }
 
         // Body: 5-step Shade Capsule + Format Rows
+        // Keep the scroll viewport flush with the window's right edge; reserve margins inside.
         HorizontalLayout {
-            padding: 16px;
-            spacing: 14px;
+            padding-left: 16px;
+            padding-right: 0px;
+            padding-top: 0px;
+            padding-bottom: 0px;
+            spacing: 0px;
             vertical-stretch: 1;
 
-            Rectangle {
+            VerticalLayout {
                 width: 22px;
-                border-radius: 5px;
-                clip: true;
-                border-width: 1px;
-                border-color: Theme.border-strong;
+                padding-top: 16px;
+                padding-bottom: 16px;
 
-                VerticalLayout {
-                    spacing: 0px;
-                    for shade in root.shades: Rectangle {
-                        vertical-stretch: shade.is-center ? 2 : 1;
-                        background: shade.color;
-                        TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.select-hex(shade.hex); }
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 5px;
+                    clip: true;
+                    border-width: 1px;
+                    border-color: Theme.border-strong;
+
+                    VerticalLayout {
+                        spacing: 0px;
+                        for shade in root.shades: Rectangle {
+                            vertical-stretch: shade.is-center ? 2 : 1;
+                            background: shade.color;
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.select-hex(shade.hex); }
+                            }
                         }
                     }
                 }
             }
 
-            ScrollView {
+            format-scroll := ScrollView {
                 horizontal-stretch: 1;
-                VerticalLayout {
+                content-width: self.width;
+                content-height: format-list.preferred-height;
+
+                format-list := VerticalLayout {
+                    x: 0px;
+                    y: 0px;
+                    width: format-scroll.width;
+                    height: self.preferred-height;
+                    padding-left: 14px;
+                    padding-right: 16px;
+                    padding-top: 16px;
+                    padding-bottom: 16px;
                     spacing: 8px;
                     alignment: start;
 

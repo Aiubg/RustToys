@@ -168,7 +168,7 @@ crates/
 
 ### Release and deployment
 
-Pushing a version tag matching `Cargo.toml` (e.g., `v0.4.2`) triggers the [release workflow](https://github.com/Aiubg/RustToys/blob/main/.github/workflows/release.yml), which checks formatting, runs Clippy and tests, builds the Windows x64 packages, and publishes them with `SHA256SUMS.txt` on GitHub Releases.
+Pushing a version tag matching `Cargo.toml` (e.g., `v0.4.3`) triggers the [release workflow](https://github.com/Aiubg/RustToys/blob/main/.github/workflows/release.yml), which checks formatting, runs Clippy and tests, builds the Windows x64 packages, and publishes them with `SHA256SUMS.txt` on GitHub Releases.
 
 Silent installation shortcut flags:
 
